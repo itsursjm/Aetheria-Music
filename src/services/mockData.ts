@@ -17,8 +17,11 @@ const createUnlockedTrack = (
   album,
   duration,
   coverUrl,
-  // Unlocked full-length direct audio stream through local engine
-  streamUrl: `http://127.0.0.1:4545/stream?q=${encodeURIComponent(artist + ' ' + title)}`,
+  // Unlocked full-length direct audio stream through local or cloud engine
+  streamUrl:
+    typeof window !== 'undefined' && !window.api
+      ? `/api/stream?q=${encodeURIComponent(artist + ' ' + title)}`
+      : `http://127.0.0.1:4545/stream?q=${encodeURIComponent(artist + ' ' + title)}`,
   audioQuality,
   isFlac: true,
   platform,
