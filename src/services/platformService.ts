@@ -26,6 +26,7 @@ declare global {
         getSession: () => Promise<SpotifySession | null>;
         getUserPlaylists: () => Promise<Playlist[]>;
         getUserLikedTracks: () => Promise<Track[]>;
+        loginCookie?: (cookie: string) => Promise<SpotifySession>;
         saveSession?: (session: SpotifySession) => Promise<boolean>;
       };
       db: {
@@ -203,7 +204,16 @@ export class PlatformService {
   }
 
   public static async spotifyLoginWithToken(token: string): Promise<SpotifySession> {
-    return await this.validateSpotifyToken(token);
+    const clean = token.trim().replace(/^Bearer\s+/i, '');
+    if (!clean) throw new Error('Spotify Access Token or Cookie is empty.');
+
+    // 1. If it looks like an sp_dc cookie (not starting with BQ) and running in Electron
+    if (!clean.startsWith('BQ') && window.api?.spotify?.loginCookie) {
+      return await window.api.spotify.loginCookie(clean);
+    }
+
+    // 2. Otherwise validate as standard Bearer Access Token
+    return await this.validateSpotifyToken(clean);
   }
 
   public static async spotifyLoginExternal(clientId?: string, clientSecret?: string): Promise<SpotifySession | null> {

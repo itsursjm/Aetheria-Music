@@ -68,7 +68,28 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
     setTimeout(() => setCopiedUri(false), 2000);
   };
 
-  // 1. Instant Token / Cookie Login
+  // 1. In-App Direct Spotify Sign-In (Recommended)
+  const handleEmbeddedLogin = async () => {
+    setLoading(true);
+    setError(null);
+    setSuccessMsg('Launching Spotify login window... Sign in to link your account.');
+
+    try {
+      const newSession = await PlatformService.spotifyLoginEmbedded();
+      if (newSession) {
+        onSessionChange(newSession);
+        setSuccessMsg(`Welcome, ${newSession.user.displayName}! Connected to Spotify.`);
+        await handleSyncUserLibrary(newSession);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Spotify login window was closed before completing sign-in.');
+      setSuccessMsg(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 2. Instant Token / Cookie Login
   const handleTokenLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tokenInput.trim()) {
@@ -369,99 +390,112 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
                 </button>
               </div>
 
-              {/* METHOD 1: INSTANT TOKEN / COOKIE (RECOMMENDED & ZERO PAIN) */}
+              {/* METHOD 1: INSTANT SIGN-IN / TOKEN (RECOMMENDED) */}
               {authMethod === 'token' && (
-                <form onSubmit={handleTokenLogin} className="space-y-4 p-5 rounded-2xl bg-zinc-900/40 border border-white/5">
-                  <div className="flex items-start gap-3">
-                    <div className="p-2.5 rounded-xl bg-[#1db954]/20 text-[#1db954] shrink-0 mt-0.5">
-                      <KeyRound size={18} />
+                <div className="space-y-4">
+                  {/* Primary 1-Click Desktop Login */}
+                  <div className="p-4 rounded-2xl bg-gradient-to-r from-[#1db954]/20 via-zinc-900/60 to-zinc-900 border border-[#1db954]/30 space-y-2.5 shadow-lg">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Sparkles size={14} className="text-[#1db954]" />
+                        1-Click Spotify Sign-In
+                      </span>
+                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-[#1db954]/20 text-[#1db954] font-bold">
+                        Fastest • Zero Setup
+                      </span>
                     </div>
-                    <div className="space-y-1">
-                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                        Instant Spotify Token / Session
-                        <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold uppercase">
-                          No Setup Needed
+                    <p className="text-[11px] text-zinc-400 leading-relaxed">
+                      Opens official Spotify login window directly inside Aetheria. Sign in with Google, Apple, or email — zero tokens or cookies needed!
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleEmbeddedLogin}
+                      disabled={loading}
+                      className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-[#1db954] hover:bg-[#1ed760] text-black text-xs font-bold transition-all shadow-md shadow-[#1db954]/25 hover:scale-[1.01] active:scale-[0.99] cursor-pointer disabled:opacity-50"
+                    >
+                      {loading ? (
+                        <>
+                          <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                          Awaiting Spotify Sign-In...
+                        </>
+                      ) : (
+                        <>
+                          <ExternalLink size={14} /> Launch In-App Spotify Sign-In
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-zinc-600 text-[10px] uppercase font-bold tracking-wider">
+                    <div className="h-px bg-white/10 flex-1" />
+                    <span>Or Connect with Access Token / Cookie</span>
+                    <div className="h-px bg-white/10 flex-1" />
+                  </div>
+
+                  <form onSubmit={handleTokenLogin} className="space-y-3.5 p-4 rounded-2xl bg-zinc-900/40 border border-white/5">
+                    <div>
+                      <label className="text-[11px] text-zinc-400 block mb-1.5 font-medium">
+                        Spotify Access Token (starts with BQ...) or sp_dc Cookie:
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="Paste BQ... Access Token or sp_dc cookie string here"
+                        value={tokenInput}
+                        onChange={(e) => setTokenInput(e.target.value)}
+                        className="w-full bg-black/50 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#1db954] font-mono"
+                      />
+                    </div>
+
+                    {/* How to get Token Help */}
+                    <div className="p-3 bg-black/30 border border-white/5 rounded-xl space-y-2 text-[11px] text-zinc-400">
+                      <div className="flex items-center justify-between text-zinc-300 font-semibold">
+                        <span className="flex items-center gap-1.5">
+                          <HelpCircle size={13} className="text-[#1db954]" />
+                          Get an official Access Token (starts with BQ...):
                         </span>
-                      </h4>
-                      <p className="text-xs text-zinc-400 leading-relaxed">
-                        The easiest way used by Spotube. Paste your Spotify Access Token or <code className="text-[#1db954]">sp_dc</code> cookie to immediately link your library and liked tracks.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] text-zinc-400 block mb-1.5 font-medium">
-                      Spotify Access Token or Web Cookie:
-                    </label>
-                    <textarea
-                      rows={2}
-                      placeholder="Paste BQ... or sp_dc cookie value here"
-                      value={tokenInput}
-                      onChange={(e) => setTokenInput(e.target.value)}
-                      className="w-full bg-black/50 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#1db954] font-mono"
-                    />
-                  </div>
-
-                  {/* 15-second Guide Accordion */}
-                  <details className="text-xs text-zinc-400 bg-black/30 border border-white/5 rounded-xl p-3 cursor-pointer">
-                    <summary className="font-semibold text-zinc-300 hover:text-white select-none flex items-center gap-1.5">
-                      <HelpCircle size={13} className="text-[#1db954]" />
-                      How to get your Spotify token in 15 seconds (Click to expand)
-                    </summary>
-                    <div className="space-y-2 pt-2.5 text-[11px] text-zinc-400 leading-relaxed">
-                      <p>
-                        <strong>Option A (Fastest via Developer Console):</strong>
-                        <br />
-                        1. Open{' '}
                         <a
-                          href="https://developer.spotify.com/console/get-current-user"
+                          href="https://developer.spotify.com/documentation/web-api/reference/get-current-users-profile"
                           target="_blank"
                           rel="noreferrer"
-                          className="text-[#1db954] underline inline-flex items-center gap-0.5"
+                          className="text-[#1db954] hover:underline flex items-center gap-1 text-[10px]"
                         >
-                          developer.spotify.com/console <ExternalLink size={10} />
+                          Developer Console <ExternalLink size={10} />
                         </a>
-                        <br />
-                        2. Click green <strong>"Get Token"</strong> button (select all scopes) and copy the OAuth Token.
+                      </div>
+                      <p className="text-[10px] text-zinc-400 leading-relaxed">
+                        1. Click green <strong>"Get Token"</strong> on developer.spotify.com or run in open.spotify.com Console:
                       </p>
-                      <p>
-                        <strong>Option B (Direct from Web Player):</strong>
-                        <br />
-                        1. Open{' '}
-                        <a
-                          href="https://open.spotify.com"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[#1db954] underline inline-flex items-center gap-0.5"
+                      <div className="flex items-center justify-between bg-zinc-900/80 p-2 rounded-lg font-mono text-[10px] text-cyan-300">
+                        <span className="truncate pr-2">fetch('/get_access_token', ...).then(d =&gt; token)</span>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(`(async () => { const res = await fetch('/get_access_token', {credentials: 'include'}); const d = await res.json(); await navigator.clipboard.writeText(d.accessToken); alert('Token copied: ' + d.accessToken.slice(0, 15) + '...'); })();`)}
+                          className="text-[#1db954] hover:underline shrink-0 text-[10px] font-sans font-semibold flex items-center gap-1"
                         >
-                          open.spotify.com <ExternalLink size={10} />
-                        </a>{' '}
-                        in your browser.
-                        <br />
-                        2. Press <kbd className="bg-white/10 px-1 rounded">F12</kbd> (DevTools) &gt; <strong>Application</strong> &gt; <strong>Cookies</strong> &gt; <strong>sp_dc</strong>.
-                        <br />
-                        3. Copy the cookie value and paste it above!
-                      </p>
+                          {copiedUri ? <Check size={11} /> : <Copy size={11} />}
+                          {copiedUri ? 'Copied Script!' : 'Copy Script'}
+                        </button>
+                      </div>
                     </div>
-                  </details>
 
-                  <button
-                    type="submit"
-                    disabled={loading || !tokenInput.trim()}
-                    className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#1db954] hover:bg-[#1ed760] text-black text-xs font-bold hover:scale-[1.01] active:scale-[0.99] transition-all shadow-lg shadow-[#1db954]/25 disabled:opacity-50 cursor-pointer"
-                  >
-                    {loading ? (
-                      <>
-                        <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                        Validating Spotify Session...
-                      </>
-                    ) : (
-                      <>
-                        <KeyRound size={14} /> Connect with Spotify Token
-                      </>
-                    )}
-                  </button>
-                </form>
+                    <button
+                      type="submit"
+                      disabled={loading || !tokenInput.trim()}
+                      className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition-all disabled:opacity-50 cursor-pointer"
+                    >
+                      {loading ? (
+                        <>
+                          <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          Validating Token...
+                        </>
+                      ) : (
+                        <>
+                          <KeyRound size={13} /> Connect with Token / Cookie
+                        </>
+                      )}
+                    </button>
+                  </form>
+                </div>
               )}
 
               {/* METHOD 2: IMPORT BY SPOTIFY LINK */}

@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('api', {
   spotify: {
     loginExternal: (clientId, clientSecret) => ipcRenderer.invoke('spotify-login-external', { clientId, clientSecret }),
     loginEmbedded: (clientId, clientSecret) => ipcRenderer.invoke('spotify-login-embedded', { clientId, clientSecret }),
+    loginCookie: (cookie) => ipcRenderer.invoke('spotify-login-cookie', { cookie }),
     exchangeCode: (input, clientId, clientSecret) => ipcRenderer.invoke('spotify-exchange-code', { input, clientId, clientSecret }),
     getAuthUrl: (clientId) => ipcRenderer.invoke('spotify-get-auth-url', { clientId }),
     login: (clientId, clientSecret) => ipcRenderer.invoke('spotify-login-external', { clientId, clientSecret }),
