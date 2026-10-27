@@ -1,26 +1,37 @@
 import React from 'react';
 import { PlatformService } from '../services/platformService';
-import { SpotifySession } from '../types/music';
+import { SpotifySession, Track } from '../types/music';
 import { Minus, Square, X, Cloud, Disc, Sparkles } from 'lucide-react';
+import { SearchAutocomplete } from './SearchAutocomplete';
 
 interface TitleBarProps {
   discordConnected: boolean;
   isSyncing: boolean;
   spotifySession: SpotifySession | null;
+  currentTrack?: Track | null;
+  isPlaying?: boolean;
   onOpenSettings: () => void;
   onOpenSync: () => void;
   onOpenSpotifyLogin: () => void;
   onSearchFocus: () => void;
+  onPlayTrack?: (track: Track) => void;
+  onAddToQueue?: (track: Track) => void;
+  onNavigateSearch?: (query: string) => void;
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
   discordConnected,
   isSyncing,
   spotifySession,
+  currentTrack,
+  isPlaying,
   onOpenSettings,
   onOpenSync,
   onOpenSpotifyLogin,
   onSearchFocus,
+  onPlayTrack,
+  onAddToQueue,
+  onNavigateSearch,
 }) => {
   return (
     <header className="titlebar-drag select-none h-11 bg-zinc-950/80 backdrop-blur-xl border-b border-white/5 flex items-center justify-between px-3 text-white z-50 shrink-0">
@@ -93,15 +104,17 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </button>
       </div>
 
-      {/* Middle drag space or search prompt */}
-      <div className="flex-1 flex justify-center px-4">
-        <div
-          onClick={onSearchFocus}
-          className="titlebar-nodrag w-64 max-w-sm h-7 bg-zinc-900/60 hover:bg-zinc-800/80 border border-white/5 hover:border-white/15 rounded-lg flex items-center px-3 text-zinc-400 text-xs cursor-pointer transition-all"
-        >
-          <span>Search Spotify, YouTube, FLAC...</span>
-          <kbd className="ml-auto text-[9px] bg-white/10 px-1.5 py-0.5 rounded text-zinc-400">Ctrl+K</kbd>
-        </div>
+      {/* Middle Interactive Spotify Search Bar with Live Suggestions */}
+      <div className="flex-1 flex justify-center px-4 titlebar-nodrag max-w-xl">
+        <SearchAutocomplete
+          currentTrack={currentTrack}
+          isPlaying={isPlaying}
+          onPlayTrack={onPlayTrack}
+          onAddToQueue={onAddToQueue}
+          onNavigateSearch={onNavigateSearch || (() => onSearchFocus())}
+          placeholder="Search Spotify, YouTube, FLAC..."
+          className="w-full max-w-md"
+        />
       </div>
 
       {/* Window Controls or Cloud Web Badge */}

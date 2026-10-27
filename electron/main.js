@@ -210,6 +210,11 @@ ipcMain.handle('spotify-get-user-liked-tracks', async () => {
   return await spotifyAuth.getUserLikedTracks();
 });
 
+ipcMain.handle('spotify-save-session', (event, session) => {
+  spotifyAuth.saveSession(session);
+  return true;
+});
+
 // IPC: Persistent Database
 ipcMain.handle('db-get-tracks', () => {
   return database.getTracks();

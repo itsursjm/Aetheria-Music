@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('api', {
     getSession: () => ipcRenderer.invoke('spotify-get-session'),
     getUserPlaylists: () => ipcRenderer.invoke('spotify-get-user-playlists'),
     getUserLikedTracks: () => ipcRenderer.invoke('spotify-get-user-liked-tracks'),
+    saveSession: (session) => ipcRenderer.invoke('spotify-save-session', session),
   },
 
   // Persistent Database & Library Sync

@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { SpotifySession, Playlist } from '../types/music';
 import { PlatformService } from '../services/platformService';
 import {
   Globe,
   ExternalLink,
-  Laptop,
   KeyRound,
   Check,
   LogOut,
@@ -14,6 +13,12 @@ import {
   AlertCircle,
   ShieldCheck,
   Disc,
+  Copy,
+  Link,
+  Laptop,
+  HelpCircle,
+  FolderDown,
+  Info,
 } from 'lucide-react';
 
 interface SpotifyLoginModalProps {
@@ -31,7 +36,9 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
   onSessionChange,
   onPlaylistsImported,
 }) => {
-  const [authMethod, setAuthMethod] = useState<'external' | 'embedded' | 'manual'>('external');
+  const [authMethod, setAuthMethod] = useState<'token' | 'oauth' | 'link' | 'manual'>('token');
+  const [tokenInput, setTokenInput] = useState('');
+  const [playlistUrl, setPlaylistUrl] = useState('');
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [manualCode, setManualCode] = useState('');
@@ -39,53 +46,121 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [copiedUri, setCopiedUri] = useState(false);
+
+  // Load saved developer credentials from localStorage
+  useEffect(() => {
+    try {
+      const savedCid = localStorage.getItem('aetheria_spotify_client_id') || '';
+      const savedSecret = localStorage.getItem('aetheria_spotify_client_secret') || '';
+      if (savedCid) setClientId(savedCid);
+      if (savedSecret) setClientSecret(savedSecret);
+    } catch (e) {}
+  }, []);
 
   if (!isOpen) return null;
 
-  const handleExternalLogin = async () => {
+  const desktopRedirectUri = 'http://127.0.0.1:8888/callback';
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedUri(true);
+    setTimeout(() => setCopiedUri(false), 2000);
+  };
+
+  // 1. Instant Token / Cookie Login
+  const handleTokenLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tokenInput.trim()) {
+      setError('Please paste your Spotify Access Token or sp_dc cookie value.');
+      return;
+    }
+
     setLoading(true);
     setError(null);
-    setSuccessMsg('Opening default browser (Chrome / Edge)... Check your browser to authorize.');
+    setSuccessMsg('Connecting to Spotify Web Services & validating credentials...');
 
     try {
-      const newSession = await PlatformService.spotifyLoginExternal(
-        clientId.trim() || undefined,
-        clientSecret.trim() || undefined
-      );
+      const newSession = await PlatformService.spotifyLoginWithToken(tokenInput.trim());
       if (newSession) {
         onSessionChange(newSession);
-        setSuccessMsg(`Welcome, ${newSession.user.displayName}! Connected via default browser.`);
-        handleSyncUserLibrary();
+        setSuccessMsg(`Welcome, ${newSession.user.displayName}! Connected to Spotify.`);
+        await handleSyncUserLibrary(newSession);
       }
     } catch (err: any) {
-      setError(err?.message || 'External browser authorization failed or timed out.');
+      setError(
+        err?.message ||
+          'Failed to validate token. Ensure your token is active, or use the Developer App / Import Link tab.'
+      );
       setSuccessMsg(null);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleEmbeddedLogin = async () => {
+  // 2. Import Public Playlist by Link (Zero Auth Required)
+  const handleImportByLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!playlistUrl.trim()) {
+      setError('Please enter a Spotify playlist or user URL.');
+      return;
+    }
+
     setLoading(true);
     setError(null);
+    setSuccessMsg('Fetching Spotify playlist data and matching high-res audio...');
 
     try {
-      const newSession = await PlatformService.spotifyLoginEmbedded(
-        clientId.trim() || undefined,
-        clientSecret.trim() || undefined
-      );
-      if (newSession) {
-        onSessionChange(newSession);
-        setSuccessMsg(`Welcome, ${newSession.user.displayName}! Connected via in-app window.`);
-        handleSyncUserLibrary();
-      }
+      const playlist = await PlatformService.importSpotifyPlaylistUrl(playlistUrl.trim());
+      await PlatformService.savePlaylist(playlist);
+      onPlaylistsImported([playlist]);
+      setSuccessMsg(`Imported "${playlist.title}" successfully into your library!`);
+      setPlaylistUrl('');
     } catch (err: any) {
-      setError(err?.message || 'In-app login window failed or was closed.');
+      setError(err?.message || 'Could not import Spotify URL. Ensure the playlist is public.');
+      setSuccessMsg(null);
     } finally {
       setLoading(false);
     }
   };
 
+  // 3. Developer OAuth Authorization (Browser PKCE)
+  const handleOAuthLogin = async () => {
+    if (!clientId.trim()) {
+      setError('Spotify Client ID is required for OAuth. Enter your Client ID below or use the Instant Token tab.');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setSuccessMsg('Launching Spotify Authorization... Check your browser window.');
+
+    try {
+      // Save for subsequent launches
+      localStorage.setItem('aetheria_spotify_client_id', clientId.trim());
+      if (clientSecret.trim()) {
+        localStorage.setItem('aetheria_spotify_client_secret', clientSecret.trim());
+      }
+
+      const newSession = await PlatformService.spotifyLoginExternal(
+        clientId.trim(),
+        clientSecret.trim() || undefined
+      );
+
+      if (newSession) {
+        onSessionChange(newSession);
+        setSuccessMsg(`Welcome, ${newSession.user.displayName}! Connected via Spotify OAuth.`);
+        await handleSyncUserLibrary(newSession);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'OAuth authorization failed or was dismissed.');
+      setSuccessMsg(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 4. Manual Code Exchange
   const handleManualCodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualCode.trim()) {
@@ -105,7 +180,7 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
       if (newSession) {
         onSessionChange(newSession);
         setSuccessMsg(`Authenticated as ${newSession.user.displayName}!`);
-        handleSyncUserLibrary();
+        await handleSyncUserLibrary(newSession);
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to exchange code. Ensure the code is valid.');
@@ -120,7 +195,7 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
     setSuccessMsg('Logged out from Spotify.');
   };
 
-  const handleSyncUserLibrary = async () => {
+  const handleSyncUserLibrary = async (activeSession?: SpotifySession) => {
     setSyncing(true);
     setError(null);
     try {
@@ -134,7 +209,7 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
           title: 'Spotify Liked Songs',
           description: 'Your favorite liked tracks on Spotify • Unlocked Full Audio',
           coverUrl: likedTracks[0]?.coverUrl || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=600',
-          owner: session?.user.displayName || 'You',
+          owner: activeSession?.user.displayName || session?.user.displayName || 'You',
           trackCount: likedTracks.length,
           tracks: likedTracks,
           autoSync: true,
@@ -171,11 +246,11 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
                 <h2 className="text-lg font-bold flex items-center gap-2">
                   Connect Spotify
                   <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#1db954]/20 text-[#1db954] border border-[#1db954]/30 font-semibold">
-                    OAuth 2.0
+                    Studio Audio Unlocked
                   </span>
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Synchronize your library & register your Discord profile as Spotify
+                  Synchronize your library, playlists & register your Discord profile
                 </p>
               </div>
             </div>
@@ -190,11 +265,11 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="p-6 overflow-y-auto space-y-5 flex-1 custom-scrollbar">
           {session ? (
             /* Logged in View */
             <div className="space-y-4">
-              <div className="p-5 rounded-2xl bg-zinc-900/60 border border-[#1db954]/30 flex items-center gap-4 relative overflow-hidden">
+              <div className="p-5 rounded-2xl bg-zinc-900/60 border border-[#1db954]/30 flex items-center gap-4 relative overflow-hidden shadow-lg">
                 <div className="absolute top-0 right-0 w-40 h-40 bg-[#1db954]/10 rounded-full blur-2xl pointer-events-none" />
 
                 <img
@@ -212,7 +287,7 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
                   </div>
                   <p className="text-xs text-zinc-400 truncate">{session.user.email || session.user.id}</p>
                   <p className="text-[11px] text-emerald-400 flex items-center gap-1.5 mt-1 font-medium">
-                    <ShieldCheck size={13} /> Active Spotify Cloud Authorization
+                    <ShieldCheck size={13} /> Active Spotify Authorization Connected
                   </p>
                 </div>
               </div>
@@ -220,9 +295,9 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
               {/* Sync actions */}
               <div className="space-y-2.5 pt-2">
                 <button
-                  onClick={handleSyncUserLibrary}
+                  onClick={() => handleSyncUserLibrary()}
                   disabled={syncing}
-                  className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#1db954] text-black text-xs font-bold hover:bg-[#1ed760] hover:scale-[1.01] active:scale-[0.99] transition-all shadow-lg shadow-[#1db954]/25 disabled:opacity-50"
+                  className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#1db954] text-black text-xs font-bold hover:bg-[#1ed760] hover:scale-[1.01] active:scale-[0.99] transition-all shadow-lg shadow-[#1db954]/25 disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
                   {syncing ? 'Syncing Library & Playlists...' : 'Sync All Playlists & Liked Songs'}
@@ -230,7 +305,7 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
 
                 <button
                   onClick={handleLogout}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 text-xs text-zinc-400 hover:text-red-400 hover:bg-white/5 rounded-xl transition-colors"
+                  className="w-full flex items-center justify-center gap-2 py-2.5 text-xs text-zinc-400 hover:text-red-400 hover:bg-white/5 rounded-xl transition-colors cursor-pointer"
                 >
                   <LogOut size={14} /> Disconnect Spotify Account
                 </button>
@@ -240,78 +315,256 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
             /* Login Methods Tabs */
             <div className="space-y-4">
               {/* Method Switcher */}
-              <div className="grid grid-cols-3 gap-1.5 bg-black/50 p-1 rounded-2xl border border-white/5">
+              <div className="grid grid-cols-4 gap-1 bg-black/50 p-1 rounded-2xl border border-white/5 text-center">
                 <button
                   type="button"
-                  onClick={() => setAuthMethod('external')}
-                  className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition-all ${
-                    authMethod === 'external'
+                  onClick={() => setAuthMethod('token')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-1 rounded-xl text-[11px] font-semibold transition-all ${
+                    authMethod === 'token'
                       ? 'bg-zinc-800 text-white shadow-md'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  <Globe size={13} className="text-[#1db954]" />
-                  <span>External Browser</span>
+                  <KeyRound size={13} className="text-[#1db954]" />
+                  <span>Instant Token</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setAuthMethod('embedded')}
-                  className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition-all ${
-                    authMethod === 'embedded'
+                  onClick={() => setAuthMethod('link')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-1 rounded-xl text-[11px] font-semibold transition-all ${
+                    authMethod === 'link'
                       ? 'bg-zinc-800 text-white shadow-md'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  <Laptop size={13} className="text-cyan-400" />
-                  <span>In-App Window</span>
+                  <Link size={13} className="text-cyan-400" />
+                  <span>Import Link</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAuthMethod('oauth')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-1 rounded-xl text-[11px] font-semibold transition-all ${
+                    authMethod === 'oauth'
+                      ? 'bg-zinc-800 text-white shadow-md'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Globe size={13} className="text-purple-400" />
+                  <span>Developer App</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setAuthMethod('manual')}
-                  className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition-all ${
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-1 rounded-xl text-[11px] font-semibold transition-all ${
                     authMethod === 'manual'
                       ? 'bg-zinc-800 text-white shadow-md'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  <KeyRound size={13} className="text-purple-400" />
+                  <Laptop size={13} className="text-amber-400" />
                   <span>Manual Code</span>
                 </button>
               </div>
 
-              {/* METHOD 1: EXTERNAL BROWSER (RECOMMENDED) */}
-              {authMethod === 'external' && (
-                <div className="space-y-4 p-5 rounded-2xl bg-zinc-900/40 border border-white/5">
+              {/* METHOD 1: INSTANT TOKEN / COOKIE (RECOMMENDED & ZERO PAIN) */}
+              {authMethod === 'token' && (
+                <form onSubmit={handleTokenLogin} className="space-y-4 p-5 rounded-2xl bg-zinc-900/40 border border-white/5">
                   <div className="flex items-start gap-3">
                     <div className="p-2.5 rounded-xl bg-[#1db954]/20 text-[#1db954] shrink-0 mt-0.5">
-                      <ExternalLink size={18} />
+                      <KeyRound size={18} />
                     </div>
                     <div className="space-y-1">
-                      <h4 className="text-sm font-bold text-white">Authorize through External Browser</h4>
+                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                        Instant Spotify Token / Session
+                        <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold uppercase">
+                          No Setup Needed
+                        </span>
+                      </h4>
                       <p className="text-xs text-zinc-400 leading-relaxed">
-                        Opens your default web browser (Chrome, Edge, Firefox, Brave) where you are already signed in to Spotify. One click to grant access with zero re-typing of passwords.
+                        The easiest way used by Spotube. Paste your Spotify Access Token or <code className="text-[#1db954]">sp_dc</code> cookie to immediately link your library and liked tracks.
                       </p>
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-[11px] text-zinc-400 space-y-1 font-mono">
-                    <div className="flex items-center justify-between text-zinc-300">
-                      <span>Local Redirect Port:</span>
-                      <span className="text-[#1db954]">http://127.0.0.1:8888/callback</span>
-                    </div>
+                  <div>
+                    <label className="text-[11px] text-zinc-400 block mb-1.5 font-medium">
+                      Spotify Access Token or Web Cookie:
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Paste BQ... or sp_dc cookie value here"
+                      value={tokenInput}
+                      onChange={(e) => setTokenInput(e.target.value)}
+                      className="w-full bg-black/50 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#1db954] font-mono"
+                    />
                   </div>
 
+                  {/* 15-second Guide Accordion */}
+                  <details className="text-xs text-zinc-400 bg-black/30 border border-white/5 rounded-xl p-3 cursor-pointer">
+                    <summary className="font-semibold text-zinc-300 hover:text-white select-none flex items-center gap-1.5">
+                      <HelpCircle size={13} className="text-[#1db954]" />
+                      How to get your Spotify token in 15 seconds (Click to expand)
+                    </summary>
+                    <div className="space-y-2 pt-2.5 text-[11px] text-zinc-400 leading-relaxed">
+                      <p>
+                        <strong>Option A (Fastest via Developer Console):</strong>
+                        <br />
+                        1. Open{' '}
+                        <a
+                          href="https://developer.spotify.com/console/get-current-user"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[#1db954] underline inline-flex items-center gap-0.5"
+                        >
+                          developer.spotify.com/console <ExternalLink size={10} />
+                        </a>
+                        <br />
+                        2. Click green <strong>"Get Token"</strong> button (select all scopes) and copy the OAuth Token.
+                      </p>
+                      <p>
+                        <strong>Option B (Direct from Web Player):</strong>
+                        <br />
+                        1. Open{' '}
+                        <a
+                          href="https://open.spotify.com"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[#1db954] underline inline-flex items-center gap-0.5"
+                        >
+                          open.spotify.com <ExternalLink size={10} />
+                        </a>{' '}
+                        in your browser.
+                        <br />
+                        2. Press <kbd className="bg-white/10 px-1 rounded">F12</kbd> (DevTools) &gt; <strong>Application</strong> &gt; <strong>Cookies</strong> &gt; <strong>sp_dc</strong>.
+                        <br />
+                        3. Copy the cookie value and paste it above!
+                      </p>
+                    </div>
+                  </details>
+
                   <button
-                    onClick={handleExternalLogin}
-                    disabled={loading}
-                    className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#1db954] hover:bg-[#1ed760] text-black text-xs font-bold hover:scale-[1.01] active:scale-[0.99] transition-all shadow-lg shadow-[#1db954]/30 disabled:opacity-50"
+                    type="submit"
+                    disabled={loading || !tokenInput.trim()}
+                    className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#1db954] hover:bg-[#1ed760] text-black text-xs font-bold hover:scale-[1.01] active:scale-[0.99] transition-all shadow-lg shadow-[#1db954]/25 disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? (
                       <>
                         <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                        Listening for Browser Callback...
+                        Validating Spotify Session...
+                      </>
+                    ) : (
+                      <>
+                        <KeyRound size={14} /> Connect with Spotify Token
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
+
+              {/* METHOD 2: IMPORT BY SPOTIFY LINK */}
+              {authMethod === 'link' && (
+                <form onSubmit={handleImportByLink} className="space-y-4 p-5 rounded-2xl bg-zinc-900/40 border border-white/5">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2.5 rounded-xl bg-cyan-500/20 text-cyan-400 shrink-0 mt-0.5">
+                      <Link size={18} />
+                    </div>
+                    <div className="space-y-1">
+                      <h4 className="text-sm font-bold text-white">Import by Spotify Link</h4>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        Don't want to log in? Paste any public Spotify playlist, album, or user link and Aetheria will immediately import and unlock the tracks.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <input
+                      type="text"
+                      placeholder="https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+                      value={playlistUrl}
+                      onChange={(e) => setPlaylistUrl(e.target.value)}
+                      className="w-full bg-black/50 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading || !playlistUrl.trim()}
+                    className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-bold hover:scale-[1.01] active:scale-[0.99] transition-all shadow-lg shadow-cyan-500/25 disabled:opacity-50 cursor-pointer"
+                  >
+                    {loading ? 'Importing Playlist...' : 'Import Playlist to Library'}
+                  </button>
+                </form>
+              )}
+
+              {/* METHOD 3: DEVELOPER APP (OAUTH 2.0 PKCE) */}
+              {authMethod === 'oauth' && (
+                <div className="space-y-4 p-5 rounded-2xl bg-zinc-900/40 border border-white/5">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2.5 rounded-xl bg-purple-500/20 text-purple-400 shrink-0 mt-0.5">
+                      <Globe size={18} />
+                    </div>
+                    <div className="space-y-1">
+                      <h4 className="text-sm font-bold text-white">Custom Spotify Developer App</h4>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        Connect using your own Spotify Developer App credentials. This gives you permanent, uninterrupted automated OAuth synchronization.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="text-[11px] text-zinc-400 block mb-1">Spotify Client ID</label>
+                      <input
+                        type="text"
+                        placeholder="Paste your Spotify Client ID"
+                        value={clientId}
+                        onChange={(e) => setClientId(e.target.value)}
+                        className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono focus:border-purple-400 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] text-zinc-400 block mb-1">Spotify Client Secret (Optional)</label>
+                      <input
+                        type="password"
+                        placeholder="Optional"
+                        value={clientSecret}
+                        onChange={(e) => setClientSecret(e.target.value)}
+                        className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono focus:border-purple-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Required Redirect URIs with 1-click Copy */}
+                  <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-2 text-[11px]">
+                    <div className="flex items-center justify-between text-zinc-300">
+                      <span className="font-semibold text-zinc-400">Add to Spotify Dashboard Redirect URIs:</span>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(desktopRedirectUri)}
+                        className="flex items-center gap-1 text-[#1db954] hover:underline"
+                      >
+                        {copiedUri ? <Check size={11} /> : <Copy size={11} />}
+                        {copiedUri ? 'Copied!' : 'Copy Desktop URI'}
+                      </button>
+                    </div>
+                    <div className="font-mono text-zinc-400 bg-zinc-900/60 p-1.5 rounded-lg text-[10px] break-all">
+                      {desktopRedirectUri}
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={handleOAuthLogin}
+                    disabled={loading || !clientId.trim()}
+                    className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#1db954] hover:bg-[#1ed760] text-black text-xs font-bold hover:scale-[1.01] active:scale-[0.99] transition-all shadow-lg shadow-[#1db954]/25 disabled:opacity-50 cursor-pointer"
+                  >
+                    {loading ? (
+                      <>
+                        <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                        Awaiting Browser Authorization...
                       </>
                     ) : (
                       <>
@@ -322,51 +575,17 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
                 </div>
               )}
 
-              {/* METHOD 2: IN-APP WINDOW */}
-              {authMethod === 'embedded' && (
-                <div className="space-y-4 p-5 rounded-2xl bg-zinc-900/40 border border-white/5">
-                  <div className="flex items-start gap-3">
-                    <div className="p-2.5 rounded-xl bg-cyan-500/20 text-cyan-400 shrink-0 mt-0.5">
-                      <Laptop size={18} />
-                    </div>
-                    <div className="space-y-1">
-                      <h4 className="text-sm font-bold text-white">Sign In with In-App Modal</h4>
-                      <p className="text-xs text-zinc-400 leading-relaxed">
-                        Opens a dedicated login popup directly inside Aetheria Desktop. Enter your Spotify email/password or log in with Google/Apple.
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={handleEmbeddedLogin}
-                    disabled={loading}
-                    className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 to-cyan-500 text-white text-xs font-bold hover:scale-[1.01] active:scale-[0.99] transition-all shadow-lg shadow-cyan-500/25 disabled:opacity-50"
-                  >
-                    {loading ? (
-                      <>
-                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        Connecting...
-                      </>
-                    ) : (
-                      <>
-                        <Laptop size={14} /> Launch In-App Login Window
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
-
-              {/* METHOD 3: MANUAL CODE PASTE */}
+              {/* METHOD 4: MANUAL CODE PASTE */}
               {authMethod === 'manual' && (
                 <form onSubmit={handleManualCodeSubmit} className="space-y-4 p-5 rounded-2xl bg-zinc-900/40 border border-white/5">
                   <div className="flex items-start gap-3">
-                    <div className="p-2.5 rounded-xl bg-purple-500/20 text-purple-400 shrink-0 mt-0.5">
-                      <KeyRound size={18} />
+                    <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
+                      <Laptop size={18} />
                     </div>
                     <div className="space-y-1">
-                      <h4 className="text-sm font-bold text-white">Paste Authorization Code or Redirect URL</h4>
+                      <h4 className="text-sm font-bold text-white">Paste Authorization Code or Callback URL</h4>
                       <p className="text-xs text-zinc-400 leading-relaxed">
-                        If firewall or local loopback is blocked, paste the full redirect URL (containing <code className="text-cyan-300">code=...</code>) here to complete sign-in.
+                        If firewall or local loopback blocked the callback, paste the full URL containing <code className="text-cyan-300">code=...</code> here.
                       </p>
                     </div>
                   </div>
@@ -383,58 +602,29 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
 
                   <button
                     type="submit"
-                    disabled={loading}
-                    className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition-all disabled:opacity-50"
+                    disabled={loading || !manualCode.trim()}
+                    className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition-all disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? 'Validating Token...' : 'Complete Authentication'}
                   </button>
                 </form>
               )}
-
-              {/* Custom Developer Credentials (Optional accordion) */}
-              <details className="text-xs text-zinc-400 bg-black/30 border border-white/5 rounded-2xl p-3.5 cursor-pointer">
-                <summary className="font-semibold text-zinc-300 hover:text-white select-none">
-                  Advanced: Custom Spotify Developer Credentials (Optional)
-                </summary>
-                <div className="space-y-3 pt-3">
-                  <p className="text-[11px] text-zinc-500">
-                    By default, Aetheria uses its pre-configured Spotify client. You can optionally supply your own Client ID / Secret from the Spotify Developer Dashboard.
-                  </p>
-                  <div>
-                    <label className="text-[11px] text-zinc-400 block mb-1">Spotify Client ID</label>
-                    <input
-                      type="text"
-                      placeholder="Default pre-configured client"
-                      value={clientId}
-                      onChange={(e) => setClientId(e.target.value)}
-                      className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-zinc-400 block mb-1">Spotify Client Secret (Optional)</label>
-                    <input
-                      type="password"
-                      placeholder="Optional"
-                      value={clientSecret}
-                      onChange={(e) => setClientSecret(e.target.value)}
-                      className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono"
-                    />
-                  </div>
-                </div>
-              </details>
             </div>
           )}
 
           {/* Feedback Alerts */}
           {error && (
-            <div className="flex items-center gap-2.5 p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-xs text-red-400">
-              <AlertCircle size={15} className="shrink-0" />
-              <span>{error}</span>
+            <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 animate-fadeIn">
+              <AlertCircle size={15} className="shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <span className="font-semibold block">Authorization Notice</span>
+                <span className="leading-relaxed block">{error}</span>
+              </div>
             </div>
           )}
 
           {successMsg && (
-            <div className="flex items-center gap-2.5 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400">
+            <div className="flex items-center gap-2.5 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 animate-fadeIn">
               <Check size={15} className="shrink-0" />
               <span>{successMsg}</span>
             </div>
@@ -453,7 +643,7 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
           </a>
           <button
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-white font-semibold transition-colors"
+            className="px-5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-white font-semibold transition-colors cursor-pointer"
           >
             Done
           </button>

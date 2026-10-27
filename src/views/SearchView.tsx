@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Track } from '../types/music';
 import { PlatformService } from '../services/platformService';
-import { Search, Play, Plus, Sparkles, Filter, ExternalLink, Disc, Globe2 } from 'lucide-react';
+import { Search, Play, Pause, Plus, Sparkles, Filter, ExternalLink, Disc, Globe2, Check, ArrowRight } from 'lucide-react';
 
 interface SearchViewProps {
+  initialQuery?: string;
   currentTrack: Track | null;
   isPlaying: boolean;
   onPlayTrack: (track: Track) => void;
@@ -11,16 +12,40 @@ interface SearchViewProps {
 }
 
 export const SearchView: React.FC<SearchViewProps> = ({
+  initialQuery = '',
   currentTrack,
   isPlaying,
   onPlayTrack,
   onAddToQueue,
 }) => {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [selectedPlatform, setSelectedPlatform] = useState<'all' | 'spotify' | 'youtube' | 'amazon' | 'flac'>('all');
   const [results, setResults] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  const [addedTrackIds, setAddedTrackIds] = useState<Set<string>>(new Set());
+
+  // Listen to initialQuery changes
+  useEffect(() => {
+    if (initialQuery && initialQuery.trim()) {
+      setQuery(initialQuery);
+      handleSearch(undefined, initialQuery.trim());
+    }
+  }, [initialQuery]);
+
+  // Live Spotify-style auto-search as user types (debounced 250ms)
+  useEffect(() => {
+    const clean = query.trim();
+    if (clean.length >= 2) {
+      const timer = setTimeout(() => {
+        handleSearch(undefined, clean);
+      }, 250);
+      return () => clearTimeout(timer);
+    } else if (clean.length === 0) {
+      setResults([]);
+      setHasSearched(false);
+    }
+  }, [query, selectedPlatform]);
 
   const popularSearches = [
     'The Weeknd',
@@ -147,23 +172,162 @@ export const SearchView: React.FC<SearchViewProps> = ({
             <p className="text-xs">Searching 100M+ worldwide tracks & resolving full audio streams...</p>
           </div>
         ) : filteredResults.length > 0 ? (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-zinc-400 mb-3">
-              <span>{filteredResults.length} tracks matched worldwide</span>
-              <span className="text-emerald-400 font-mono text-[11px]">✔ 100% Full Duration Unlocked</span>
+          <div className="space-y-6">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
+              <span className="flex items-center gap-1.5 font-medium text-white">
+                <Sparkles size={14} className="text-[#1db954]" />
+                {filteredResults.length} tracks matched worldwide
+              </span>
+              <span className="text-[#1db954] font-mono text-[11px] bg-[#1db954]/10 px-2 py-0.5 rounded-full border border-[#1db954]/20">
+                ✔ 100% Full Unlocked Audio
+              </span>
             </div>
-            {filteredResults.map((track) => {
-              const isCurrent = currentTrack?.id === track.id;
 
-              return (
-                <div
-                  key={track.id}
-                  className={`group flex items-center justify-between p-3 rounded-2xl border transition-all ${
-                    isCurrent
-                      ? 'bg-purple-950/30 border-purple-500/40 shadow-md'
-                      : 'bg-zinc-900/40 border-white/5 hover:bg-white/10 hover:border-white/15'
-                  }`}
-                >
+            {/* Spotify Signature Split: Top Result (Left) + Top Songs (Right) */}
+            {filteredResults.length >= 2 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Left: Top Result Card */}
+                <div className="lg:col-span-5 space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Top Result</h3>
+                  <div
+                    onClick={() => onPlayTrack(filteredResults[0])}
+                    className="group relative p-5 rounded-3xl bg-zinc-900/60 hover:bg-zinc-850/80 border border-white/5 hover:border-white/15 transition-all duration-300 cursor-pointer shadow-xl flex flex-col justify-between h-[230px] overflow-hidden"
+                  >
+                    <div className="absolute top-0 right-0 w-32 h-32 bg-[#1db954]/10 rounded-full blur-2xl pointer-events-none" />
+
+                    <div className="relative w-24 h-24 rounded-2xl overflow-hidden shadow-2xl shrink-0">
+                      <img
+                        src={filteredResults[0].coverUrl}
+                        alt={filteredResults[0].title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      {currentTrack?.id === filteredResults[0].id && isPlaying && (
+                        <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                          <div className="flex items-end gap-1 h-4">
+                            <span className="w-1 bg-[#1db954] animate-bounce h-4 rounded-full" />
+                            <span className="w-1 bg-[#1db954] animate-bounce h-2 rounded-full delay-100" />
+                            <span className="w-1 bg-[#1db954] animate-bounce h-5 rounded-full delay-200" />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-end justify-between mt-auto">
+                      <div className="min-w-0 pr-3">
+                        <h4 className="text-lg font-bold text-white truncate group-hover:text-[#1db954] transition-colors">
+                          {filteredResults[0].title}
+                        </h4>
+                        <p className="text-xs text-zinc-400 truncate mt-0.5">
+                          {filteredResults[0].artist}
+                        </p>
+                        <div className="flex items-center gap-2 mt-2">
+                          <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-white/10 text-white font-bold uppercase">
+                            Song
+                          </span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-mono">
+                            FLAC Lossless
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="w-12 h-12 rounded-full bg-[#1db954] hover:bg-[#1ed760] text-black flex items-center justify-center shadow-xl shadow-[#1db954]/30 group-hover:scale-110 active:scale-95 transition-all shrink-0"
+                      >
+                        {currentTrack?.id === filteredResults[0].id && isPlaying ? (
+                          <Pause size={20} fill="currentColor" />
+                        ) : (
+                          <Play size={20} fill="currentColor" className="ml-1" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right: Top 4 Matching Songs */}
+                <div className="lg:col-span-7 space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Songs</h3>
+                  <div className="space-y-1">
+                    {filteredResults.slice(0, 4).map((track) => {
+                      const isCurrent = currentTrack?.id === track.id;
+                      return (
+                        <div
+                          key={track.id}
+                          onClick={() => onPlayTrack(track)}
+                          className={`group flex items-center justify-between p-2.5 rounded-2xl transition-all cursor-pointer ${
+                            isCurrent
+                              ? 'bg-zinc-800 border border-[#1db954]/30'
+                              : 'bg-zinc-900/40 hover:bg-zinc-800/60 border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 bg-zinc-800">
+                              <img
+                                src={track.coverUrl}
+                                alt={track.title}
+                                className="w-full h-full object-cover"
+                              />
+                              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                {isCurrent && isPlaying ? (
+                                  <Pause size={14} className="text-white fill-white" />
+                                ) : (
+                                  <Play size={14} className="text-white fill-white ml-0.5" />
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="min-w-0 flex-1 pr-2">
+                              <p className={`text-xs font-semibold truncate ${isCurrent ? 'text-[#1db954]' : 'text-white'}`}>
+                                {track.title}
+                              </p>
+                              <p className="text-[11px] text-zinc-400 truncate">{track.artist}</p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span className="text-[10px] text-zinc-500 font-mono">
+                              {Math.floor(track.duration / 60)}:{String(Math.floor(track.duration % 60)).padStart(2, '0')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onAddToQueue(track);
+                                setAddedTrackIds((prev) => new Set(prev).add(track.id));
+                              }}
+                              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+                              title="Add to Queue"
+                            >
+                              {addedTrackIds.has(track.id) ? (
+                                <Check size={14} className="text-[#1db954]" />
+                              ) : (
+                                <Plus size={14} />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Complete Catalog Results List */}
+            <div className="space-y-2 pt-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">All Results</h3>
+              {filteredResults.map((track) => {
+                const isCurrent = currentTrack?.id === track.id;
+
+                return (
+                  <div
+                    key={track.id}
+                    className={`group flex items-center justify-between p-3 rounded-2xl border transition-all ${
+                      isCurrent
+                        ? 'bg-[#1db954]/10 border-[#1db954]/40 shadow-md'
+                        : 'bg-zinc-900/40 border-white/5 hover:bg-white/10 hover:border-white/15'
+                    }`}
+                  >
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
                     <div
                       onClick={() => onPlayTrack(track)}
@@ -224,6 +388,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 </div>
               );
             })}
+            </div>
           </div>
         ) : hasSearched ? (
           <div className="text-center py-20 text-zinc-500 text-xs">

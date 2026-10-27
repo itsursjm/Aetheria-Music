@@ -37,6 +37,7 @@ export const App: React.FC = () => {
   // Spotify Session State
   const [spotifySession, setSpotifySession] = useState<SpotifySession | null>(null);
   const [isSpotifyModalOpen, setIsSpotifyModalOpen] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Playback state
   const [currentTrack, setCurrentTrack] = useState<Track | null>(INITIAL_TRACKS[0]);
@@ -427,10 +428,18 @@ export const App: React.FC = () => {
         discordConnected={discordConnected}
         isSyncing={isSyncing}
         spotifySession={spotifySession}
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenSync={() => setCurrentView('sync')}
         onOpenSpotifyLogin={() => setIsSpotifyModalOpen(true)}
         onSearchFocus={() => setCurrentView('search')}
+        onPlayTrack={playTrack}
+        onAddToQueue={handleAddToQueue}
+        onNavigateSearch={(q) => {
+          setSearchQuery(q);
+          setCurrentView('search');
+        }}
       />
 
       {/* 2. Main Desktop Layout (Collapsible Sidebar + Expansive Content View) */}
@@ -500,6 +509,7 @@ export const App: React.FC = () => {
           {/* VIEW 3: Worldwide Search */}
           {currentView === 'search' && (
             <SearchView
+              initialQuery={searchQuery}
               currentTrack={currentTrack}
               isPlaying={isPlaying}
               onPlayTrack={playTrack}
