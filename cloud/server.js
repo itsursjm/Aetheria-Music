@@ -292,6 +292,44 @@ app.use((req, res) => {
 });
 
 // -------------------------------------------------------------
+// 8. 24/7 Anti-Sleep Keep-Alive Engine for Free Cloud Hosts (Render, Koyeb)
+// -------------------------------------------------------------
+let knownPublicUrl = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || null;
+let keepAliveTimer = null;
+
+function startSelfPing() {
+  if (keepAliveTimer || !knownPublicUrl) return;
+  console.log(`[KeepAlive] 24/7 Anti-Sleep worker activated for: ${knownPublicUrl}`);
+  
+  // Send first ping after 1 minute, then every 10 minutes
+  setTimeout(() => {
+    pingNow();
+    keepAliveTimer = setInterval(pingNow, 10 * 60 * 1000);
+  }, 60 * 1000);
+}
+
+async function pingNow() {
+  if (!knownPublicUrl) return;
+  try {
+    const pingEndpoint = `${knownPublicUrl.replace(/\/$/, '')}/health`;
+    const res = await axios.get(pingEndpoint, { timeout: 15000 });
+    console.log(`[KeepAlive] 24/7 Ping successful (${res.status}). Idle timeout reset.`);
+  } catch (err) {
+    console.warn(`[KeepAlive] Ping attempt notice:`, err.message);
+  }
+}
+
+app.use((req, res, next) => {
+  if (!knownPublicUrl && req.headers.host && !req.headers.host.includes('localhost') && !req.headers.host.includes('127.0.0.1')) {
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    knownPublicUrl = `${proto}://${req.headers.host}`;
+    console.log(`[KeepAlive] Detected public cloud domain: ${knownPublicUrl}`);
+    startSelfPing();
+  }
+  next();
+});
+
+// -------------------------------------------------------------
 // Start Server
 // -------------------------------------------------------------
 const server = app.listen(PORT, HOST, () => {
@@ -302,6 +340,12 @@ const server = app.listen(PORT, HOST, () => {
   console.log(` Healthcheck:  http://${HOST}:${PORT}/health`);
   console.log(` Discord 24/7: ${discordGateway.isConnected ? 'Connected' : 'Standby'}`);
   console.log(` Web Player:   Served from ${distPath}`);
+  if (knownPublicUrl) {
+    console.log(` Anti-Sleep:   Active (${knownPublicUrl})`);
+    startSelfPing();
+  } else {
+    console.log(` Anti-Sleep:   Auto-activates on first public request`);
+  }
   console.log(`=======================================================`);
 });
 
