@@ -46,8 +46,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'spotify' | 'custom'>('all');
 
   const navItems = [
-    { id: 'vibes', label: 'Vibes Cinema', icon: Flame, badge: 'Immersive' },
-    { id: 'explore', label: 'Explore & Drops', icon: Compass },
+    { id: 'explore', label: 'Home Snapshot', icon: Compass, badge: 'Hot' },
+    { id: 'vibes', label: 'Vibes Cinema', icon: Flame, badge: 'Karaoke' },
     { id: 'search', label: 'Search Worldwide', icon: Search },
     { id: 'sync', label: 'Cloud Sync Center', icon: CloudLightning, badge: 'Live' },
     { id: 'hifi', label: 'Hi-Fi FLAC Vault', icon: Disc3, badge: 'Lossless' },

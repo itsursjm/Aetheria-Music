@@ -19,7 +19,7 @@ import { SpotifyLoginModal } from './components/SpotifyLoginModal';
 
 // Views
 import { VibesCinemaView } from './views/VibesCinemaView';
-import { ExploreView } from './views/ExploreView';
+import { RessoHomeSnapshot } from './views/RessoHomeSnapshot';
 import { SearchView } from './views/SearchView';
 import { CloudSyncView } from './views/CloudSyncView';
 import { HiFiVaultView } from './views/HiFiVaultView';
@@ -479,9 +479,9 @@ export const App: React.FC = () => {
             />
           )}
 
-          {/* VIEW 2: Explore & Worldwide Trending */}
+          {/* VIEW 2: Resso Home Snapshot */}
           {currentView === 'explore' && (
-            <ExploreView
+            <RessoHomeSnapshot
               tracks={tracks}
               playlists={playlists}
               currentTrack={currentTrack}
@@ -491,6 +491,7 @@ export const App: React.FC = () => {
                 setSelectedPlaylist(pl);
                 setCurrentView('playlist');
               }}
+              onOpenVibesCinema={() => setCurrentView('vibes')}
               onOpenImport={() => setIsImportOpen(true)}
               onAddToQueue={handleAddToQueue}
             />
