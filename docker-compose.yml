@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  aetheria-music:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aetheria-cloud-music
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - NODE_ENV=production
+      - DISCORD_TOKEN=${DISCORD_TOKEN:-}
+      - AUTO_RADIO=true
+      - DATA_DIR=/app/data
+    volumes:
+      - aetheria_data:/app/data
+
+volumes:
+  aetheria_data:
