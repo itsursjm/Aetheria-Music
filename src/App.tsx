@@ -5,23 +5,29 @@ import { globalAudioEngine } from './components/AudioEngine';
 import { LyricsService } from './services/lyricsService';
 import { PlatformService } from './services/platformService';
 
-// Resso Android App Components
-import { RessoAndroidFrame } from './components/RessoAndroidFrame';
-import { RessoVibesPlayer } from './components/RessoVibesPlayer';
-import { RessoNavBar } from './components/RessoNavBar';
-import { RessoExploreView } from './components/RessoExploreView';
-import { RessoMeView } from './components/RessoMeView';
-import { PlaylistDetailView } from './views/PlaylistDetailView';
-
-// Modals
+// Desktop Components
+import { TitleBar } from './components/TitleBar';
+import { Sidebar } from './components/Sidebar';
+import { PlayerBar } from './components/PlayerBar';
+import { LyricsView } from './components/LyricsView';
+import { QueueDrawer } from './components/QueueDrawer';
+import { MiniPlayer } from './components/MiniPlayer';
 import { EqualizerModal } from './components/EqualizerModal';
+import { ImportSyncModal } from './components/ImportSyncModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SpotifyLoginModal } from './components/SpotifyLoginModal';
-import { ArrowLeft } from 'lucide-react';
+
+// Views
+import { VibesCinemaView } from './views/VibesCinemaView';
+import { ExploreView } from './views/ExploreView';
+import { SearchView } from './views/SearchView';
+import { CloudSyncView } from './views/CloudSyncView';
+import { HiFiVaultView } from './views/HiFiVaultView';
+import { PlaylistDetailView } from './views/PlaylistDetailView';
 
 export const App: React.FC = () => {
-  // Navigation & Resso Android Tabs: 'vibes' (For You player), 'explore', 'me', 'playlist'
-  const [activeTab, setActiveTab] = useState<'vibes' | 'explore' | 'me' | 'playlist'>('vibes');
+  // Navigation: 'explore' | 'vibes' | 'search' | 'sync' | 'hifi' | 'playlist'
+  const [currentView, setCurrentView] = useState<'explore' | 'vibes' | 'search' | 'sync' | 'hifi' | 'playlist'>('explore');
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
 
   // Music Catalog & Persistent Database
@@ -46,16 +52,19 @@ export const App: React.FC = () => {
   const [queue, setQueue] = useState<Track[]>(INITIAL_TRACKS.slice(1));
   const [history, setHistory] = useState<Track[]>([]);
 
-  // Synchronized Karaoke Lyrics
+  // Modals & Panels
+  const [isLyricsOpen, setIsLyricsOpen] = useState<boolean>(false);
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
   const [lyricsLoading, setLyricsLoading] = useState<boolean>(false);
-
-  // Modals
+  const [isQueueOpen, setIsQueueOpen] = useState<boolean>(false);
   const [isEqualizerOpen, setIsEqualizerOpen] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isImportOpen, setIsImportOpen] = useState<boolean>(false);
+  const [isMiniPlayer, setIsMiniPlayer] = useState<boolean>(false);
 
   // Discord & Cloud Status
   const [discordConnected, setDiscordConnected] = useState<boolean>(true);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   // Audio Equalizer Settings
   const [eqSettings, setEqSettings] = useState<EqualizerSettings>({
@@ -93,7 +102,7 @@ export const App: React.FC = () => {
     },
   });
 
-  // Initialize Catalog and Database on boot
+  // Load database on boot
   useEffect(() => {
     PlatformService.getDatabaseTracks().then((loaded) => {
       if (loaded && loaded.length > 0) setTracks(loaded);
@@ -146,7 +155,7 @@ export const App: React.FC = () => {
     globalAudioEngine.applyEqualizer(eqSettings);
   }, [eqSettings]);
 
-  // Update Discord Presence (Desktop & 24/7 Cloud)
+  // Update Discord Presence
   useEffect(() => {
     if (appSettings.discord.enabled) {
       PlatformService.updateDiscordPresence(currentTrack, isPlaying, currentTime);
@@ -155,7 +164,36 @@ export const App: React.FC = () => {
     }
   }, [currentTrack, isPlaying, appSettings.discord.enabled]);
 
-  // Fetch Synchronized Karaoke Lyrics when track changes
+  // Discord status listener
+  useEffect(() => {
+    if (PlatformService.isElectron()) {
+      const unsub = PlatformService.onDiscordStatus((status) => {
+        setDiscordConnected(status.connected);
+      });
+      return () => {
+        if (unsub) unsub();
+      };
+    }
+  }, []);
+
+  // Sync engine listener
+  useEffect(() => {
+    if (PlatformService.isElectron()) {
+      const unsub = PlatformService.onSyncEvent((event) => {
+        if (event.type === 'playlist_synced') {
+          const { updatedPlaylist } = event.data;
+          setPlaylists((prev) =>
+            prev.map((p) => (p.id === updatedPlaylist.id ? updatedPlaylist : p))
+          );
+        }
+      });
+      return () => {
+        if (unsub) unsub();
+      };
+    }
+  }, []);
+
+  // Fetch Synchronized Karaoke Lyrics
   useEffect(() => {
     if (!currentTrack) {
       setLyrics([]);
@@ -181,7 +219,7 @@ export const App: React.FC = () => {
     };
   }, [currentTrack?.id]);
 
-  // Playback control functions
+  // Playback functions
   const playTrack = useCallback(
     (track: Track) => {
       setCurrentTrack(track);
@@ -245,7 +283,6 @@ export const App: React.FC = () => {
       setQueue(updatedQueue);
       playTrack(nextTrack);
     } else if (tracks.length > 0) {
-      // Loop around tracks in catalog for seamless infinite play
       const currentIndex = tracks.findIndex((t) => t.id === currentTrack?.id);
       const nextIndex = (currentIndex + 1) % tracks.length;
       playTrack(tracks[nextIndex]);
@@ -272,6 +309,22 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleVolumeChange = (vol: number) => {
+    setVolume(vol);
+    setIsMuted(false);
+    globalAudioEngine.setVolume(vol);
+  };
+
+  const handleToggleMute = () => {
+    if (isMuted) {
+      setIsMuted(false);
+      globalAudioEngine.setVolume(volume);
+    } else {
+      setIsMuted(true);
+      globalAudioEngine.setVolume(0);
+    }
+  };
+
   const handleToggleRepeat = () => {
     if (repeatMode === 'off') setRepeatMode('all');
     else if (repeatMode === 'all') setRepeatMode('one');
@@ -284,7 +337,7 @@ export const App: React.FC = () => {
 
   const handleSelectPlaylist = (playlist: Playlist) => {
     setSelectedPlaylist(playlist);
-    setActiveTab('playlist');
+    setCurrentView('playlist');
   };
 
   const handlePlayAll = (playlistTracks: Track[]) => {
@@ -294,104 +347,273 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleAddToQueue = (track: Track) => {
+    setQueue((prev) => [...prev, track]);
+  };
+
+  const handleRefreshAllSync = async () => {
+    setIsSyncing(true);
+    try {
+      await PlatformService.syncAllPlaylists();
+      const updated = await PlatformService.getDatabasePlaylists();
+      setPlaylists(updated);
+    } catch (e) {
+      console.warn('Sync notice:', e);
+    } finally {
+      setTimeout(() => setIsSyncing(false), 1000);
+    }
+  };
+
+  const handleScanLocalFolder = async () => {
+    const { path: folderPath, tracks: scanned } = await PlatformService.pickAndScanFolder();
+    if (scanned.length > 0) {
+      const newPlaylist: Playlist = {
+        id: `local_folder_${Date.now()}`,
+        platform: 'custom',
+        title: folderPath ? folderPath.split('\\').pop() || 'Local Folder' : 'Local Music',
+        description: `Imported from ${folderPath} • High-Res Lossless Audio`,
+        coverUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600',
+        owner: 'Local Storage',
+        trackCount: scanned.length,
+        tracks: scanned,
+        autoSync: false,
+        syncedAt: new Date().toISOString(),
+        syncStatus: 'synced',
+      };
+      await PlatformService.savePlaylist(newPlaylist);
+      setPlaylists((prev) => [newPlaylist, ...prev]);
+      handlePlayAll(scanned);
+    }
+  };
+
+  // Keyboard navigation for desktop ergonomics
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Ignore if user is typing in an input
+      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === 'ArrowUp') {
+        e.preventDefault();
+        handlePrevTrack();
+      } else if (e.code === 'ArrowDown') {
+        e.preventDefault();
+        handleNextTrack();
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        handleSeek(Math.min(duration, currentTime + 5));
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        handleSeek(Math.max(0, currentTime - 5));
+      } else if (e.key === 'v' || e.key === 'V') {
+        setCurrentView((prev) => (prev === 'vibes' ? 'explore' : 'vibes'));
+      } else if (e.key === 'l' || e.key === 'L') {
+        setIsLyricsOpen((prev) => !prev);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [currentTime, duration, isPlaying, currentTrack]);
+
   return (
-    <RessoAndroidFrame>
-      {/* View Router */}
-      <div className="flex-1 relative overflow-hidden flex flex-col">
-        {/* TAB 1: Resso Full-Screen Vibes Player (TikTok-style Vertical Swipe) */}
-        {activeTab === 'vibes' && (
-          <RessoVibesPlayer
-            currentTrack={currentTrack}
-            isPlaying={isPlaying}
-            currentTime={currentTime}
-            duration={duration}
-            lyrics={lyrics}
-            lyricsLoading={lyricsLoading}
-            spotifySession={spotifySession}
-            discordConnected={discordConnected}
-            repeatMode={repeatMode}
-            isShuffle={isShuffle}
-            onTogglePlay={togglePlay}
-            onSeek={handleSeek}
-            onNext={handleNextTrack}
-            onPrev={handlePrevTrack}
-            onToggleRepeat={handleToggleRepeat}
-            onToggleShuffle={handleToggleShuffle}
-            onOpenEqualizer={() => setIsEqualizerOpen(true)}
-            onOpenSpotifyLogin={() => setIsSpotifyModalOpen(true)}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-          />
-        )}
+    <div className="flex flex-col h-screen w-screen bg-[#07070c] text-white overflow-hidden font-sans select-none">
+      {/* 1. Native Windows Frameless Title Bar */}
+      <TitleBar
+        discordConnected={discordConnected}
+        isSyncing={isSyncing}
+        spotifySession={spotifySession}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSync={() => setCurrentView('sync')}
+        onOpenSpotifyLogin={() => setIsSpotifyModalOpen(true)}
+        onSearchFocus={() => setCurrentView('search')}
+      />
 
-        {/* TAB 2: Resso Explore & Discover Tab */}
-        {activeTab === 'explore' && (
-          <RessoExploreView
-            tracks={tracks}
-            playlists={playlists}
-            currentTrack={currentTrack}
-            isPlaying={isPlaying}
-            onPlayTrack={(t) => {
-              playTrack(t);
-              setActiveTab('vibes');
-            }}
-            onSelectPlaylist={handleSelectPlaylist}
-          />
-        )}
+      {/* 2. Main Desktop Layout (Collapsible Sidebar + Expansive Content View) */}
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* Modern Desktop Sidebar */}
+        <Sidebar
+          currentView={currentView}
+          onSelectView={(v) => setCurrentView(v as any)}
+          playlists={playlists}
+          onSelectPlaylist={(pl) => {
+            setSelectedPlaylist(pl);
+            setCurrentView('playlist');
+          }}
+          selectedPlaylistId={selectedPlaylist?.id || null}
+          spotifySession={spotifySession}
+          onOpenSpotifyLogin={() => setIsSpotifyModalOpen(true)}
+          onOpenImport={() => setIsImportOpen(true)}
+          onOpenEqualizer={() => setIsEqualizerOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onScanLocalFolder={handleScanLocalFolder}
+        />
 
-        {/* TAB 3: Resso Me (Profile, Playlists, Spotify, Settings) */}
-        {activeTab === 'me' && (
-          <RessoMeView
-            playlists={playlists}
-            spotifySession={spotifySession}
-            appSettings={appSettings}
-            eqSettings={eqSettings}
-            onSelectPlaylist={handleSelectPlaylist}
-            onOpenSpotifyLogin={() => setIsSpotifyModalOpen(true)}
-            onOpenEqualizer={() => setIsEqualizerOpen(true)}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-          />
-        )}
+        {/* View Content Area (Full Desktop Workspace) */}
+        <main className="flex-1 overflow-y-auto bg-gradient-to-b from-zinc-950/40 via-zinc-950/70 to-black/95 relative scrollbar-custom">
+          {/* VIEW 1: Vibes Cinema (Resso Immersive Concept Optimized for Desktop) */}
+          {currentView === 'vibes' && (
+            <VibesCinemaView
+              currentTrack={currentTrack}
+              isPlaying={isPlaying}
+              currentTime={currentTime}
+              duration={duration}
+              lyrics={lyrics}
+              lyricsLoading={lyricsLoading}
+              spotifySession={spotifySession}
+              discordConnected={discordConnected}
+              repeatMode={repeatMode}
+              isShuffle={isShuffle}
+              onTogglePlay={togglePlay}
+              onSeek={handleSeek}
+              onNext={handleNextTrack}
+              onPrev={handlePrevTrack}
+              onToggleRepeat={handleToggleRepeat}
+              onToggleShuffle={handleToggleShuffle}
+              onOpenEqualizer={() => setIsEqualizerOpen(true)}
+              onOpenSpotifyLogin={() => setIsSpotifyModalOpen(true)}
+            />
+          )}
 
-        {/* SUBVIEW: Playlist Detail View */}
-        {activeTab === 'playlist' && selectedPlaylist && (
-          <div className="w-full h-full overflow-y-auto no-scrollbar bg-zinc-950 p-4 space-y-4">
-            <button
-              onClick={() => setActiveTab('explore')}
-              className="flex items-center gap-2 text-xs font-semibold text-zinc-400 hover:text-white mb-2"
-            >
-              <ArrowLeft size={16} />
-              <span>Back</span>
-            </button>
+          {/* VIEW 2: Explore & Worldwide Trending */}
+          {currentView === 'explore' && (
+            <ExploreView
+              tracks={tracks}
+              playlists={playlists}
+              currentTrack={currentTrack}
+              isPlaying={isPlaying}
+              onPlayTrack={playTrack}
+              onSelectPlaylist={(pl) => {
+                setSelectedPlaylist(pl);
+                setCurrentView('playlist');
+              }}
+              onOpenImport={() => setIsImportOpen(true)}
+              onAddToQueue={handleAddToQueue}
+            />
+          )}
+
+          {/* VIEW 3: Worldwide Search */}
+          {currentView === 'search' && (
+            <SearchView
+              currentTrack={currentTrack}
+              isPlaying={isPlaying}
+              onPlayTrack={playTrack}
+              onAddToQueue={handleAddToQueue}
+            />
+          )}
+
+          {/* VIEW 4: Cloud Sync Center */}
+          {currentView === 'sync' && (
+            <CloudSyncView
+              playlists={playlists}
+              onSelectPlaylist={(pl) => {
+                setSelectedPlaylist(pl);
+                setCurrentView('playlist');
+              }}
+              onOpenImport={() => setIsImportOpen(true)}
+              onRefreshAllSync={handleRefreshAllSync}
+              isSyncing={isSyncing}
+            />
+          )}
+
+          {/* VIEW 5: Hi-Fi FLAC Vault */}
+          {currentView === 'hifi' && (
+            <HiFiVaultView
+              tracks={tracks}
+              currentTrack={currentTrack}
+              isPlaying={isPlaying}
+              onPlayTrack={playTrack}
+              onAddToQueue={handleAddToQueue}
+              onScanFolder={handleScanLocalFolder}
+            />
+          )}
+
+          {/* VIEW 6: Playlist Detail View */}
+          {currentView === 'playlist' && selectedPlaylist && (
             <PlaylistDetailView
               playlist={selectedPlaylist}
               currentTrack={currentTrack}
               isPlaying={isPlaying}
-              onPlayTrack={(t) => {
-                playTrack(t);
-                setActiveTab('vibes');
-              }}
-              onPlayAll={(trks) => {
-                handlePlayAll(trks);
-                setActiveTab('vibes');
-              }}
-              onAddToQueue={(t) => setQueue((prev) => [...prev, t])}
-              onRefreshSync={() => {}}
+              onPlayTrack={playTrack}
+              onPlayAll={handlePlayAll}
+              onAddToQueue={handleAddToQueue}
+              onRefreshSync={handleRefreshAllSync}
             />
-          </div>
+          )}
+        </main>
+
+        {/* Synchronized Karaoke Lyrics Side Panel (Overlay when browsing other views) */}
+        {isLyricsOpen && currentView !== 'vibes' && (
+          <LyricsView
+            currentTrack={currentTrack}
+            currentTime={currentTime}
+            lyrics={lyrics}
+            isLoading={lyricsLoading}
+            onClose={() => setIsLyricsOpen(false)}
+            onSeek={handleSeek}
+          />
         )}
+
+        {/* Queue Drawer */}
+        <QueueDrawer
+          isOpen={isQueueOpen}
+          onClose={() => setIsQueueOpen(false)}
+          queue={queue}
+          history={history}
+          currentTrack={currentTrack}
+          onPlayTrack={playTrack}
+          onClearQueue={() => setQueue([])}
+        />
       </div>
 
-      {/* Resso Android Bottom Navigation Bar */}
-      <RessoNavBar
-        currentTab={activeTab === 'playlist' ? 'explore' : activeTab}
-        onSelectTab={(tab) => setActiveTab(tab)}
+      {/* 3. Persistent Desktop Player Dock */}
+      <PlayerBar
         currentTrack={currentTrack}
         isPlaying={isPlaying}
+        currentTime={currentTime}
+        duration={duration}
+        volume={volume}
+        isMuted={isMuted}
+        isShuffle={isShuffle}
+        repeatMode={repeatMode}
+        isLyricsOpen={isLyricsOpen}
+        isQueueOpen={isQueueOpen}
+        isVibesOpen={currentView === 'vibes'}
         onTogglePlay={togglePlay}
+        onSeek={handleSeek}
         onNext={handleNextTrack}
+        onPrev={handlePrevTrack}
+        onToggleShuffle={handleToggleShuffle}
+        onCycleRepeat={handleToggleRepeat}
+        onVolumeChange={handleVolumeChange}
+        onToggleMute={handleToggleMute}
+        onToggleLyrics={() => setIsLyricsOpen(!isLyricsOpen)}
+        onToggleQueue={() => setIsQueueOpen(!isQueueOpen)}
+        onToggleVibes={() => setCurrentView((prev) => (prev === 'vibes' ? 'explore' : 'vibes'))}
+        onOpenEqualizer={() => setIsEqualizerOpen(true)}
+        onOpenMiniPlayer={() => setIsMiniPlayer(true)}
       />
 
-      {/* Spotify OAuth Modal */}
+      {/* Mini Player Window Mode */}
+      {isMiniPlayer && currentTrack && (
+        <MiniPlayer
+          currentTrack={currentTrack}
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          duration={duration}
+          onTogglePlay={togglePlay}
+          onNext={handleNextTrack}
+          onPrev={handlePrevTrack}
+          onSeek={handleSeek}
+          onRestore={() => setIsMiniPlayer(false)}
+        />
+      )}
+
+      {/* 4. Modals */}
       <SpotifyLoginModal
         isOpen={isSpotifyModalOpen}
         onClose={() => setIsSpotifyModalOpen(false)}
@@ -405,7 +627,6 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* 10-Band Graphic Equalizer Modal */}
       <EqualizerModal
         isOpen={isEqualizerOpen}
         onClose={() => setIsEqualizerOpen(false)}
@@ -413,7 +634,6 @@ export const App: React.FC = () => {
         onChange={setEqSettings}
       />
 
-      {/* 24/7 Discord & App Settings Modal */}
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -422,6 +642,15 @@ export const App: React.FC = () => {
         spotifySession={spotifySession}
         onOpenSpotifyLogin={() => setIsSpotifyModalOpen(true)}
       />
-    </RessoAndroidFrame>
+
+      <ImportSyncModal
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
+        onImportSuccess={(newPlaylist) => {
+          setPlaylists((prev) => [newPlaylist, ...prev]);
+          handlePlayAll(newPlaylist.tracks);
+        }}
+      />
+    </div>
   );
 };

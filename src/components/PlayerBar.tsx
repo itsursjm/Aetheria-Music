@@ -18,6 +18,7 @@ import {
   Maximize2,
   Heart,
   Activity,
+  Flame,
 } from 'lucide-react';
 
 interface PlayerBarProps {
@@ -31,6 +32,7 @@ interface PlayerBarProps {
   repeatMode: 'off' | 'all' | 'one';
   isLyricsOpen: boolean;
   isQueueOpen: boolean;
+  isVibesOpen?: boolean;
   onTogglePlay: () => void;
   onSeek: (seconds: number) => void;
   onNext: () => void;
@@ -41,6 +43,7 @@ interface PlayerBarProps {
   onToggleMute: () => void;
   onToggleLyrics: () => void;
   onToggleQueue: () => void;
+  onToggleVibes?: () => void;
   onOpenEqualizer: () => void;
   onOpenMiniPlayer: () => void;
 }
@@ -66,6 +69,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleMute,
   onToggleLyrics,
   onToggleQueue,
+  onToggleVibes,
+  isVibesOpen,
   onOpenEqualizer,
   onOpenMiniPlayer,
 }) => {
@@ -221,6 +226,21 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
       {/* Right: Tools & Volume */}
       <div className="flex items-center justify-end gap-3 w-1/4 min-w-[240px]">
+        {/* Vibes Cinema View Trigger */}
+        {onToggleVibes && (
+          <button
+            onClick={onToggleVibes}
+            className={`p-2 rounded-xl transition-all ${
+              isVibesOpen
+                ? 'bg-pink-600/20 text-pink-400 border border-pink-500/40 shadow-md shadow-pink-600/20'
+                : 'text-zinc-400 hover:text-white hover:bg-white/5'
+            }`}
+            title="Vibes Cinema (Immersive Lyrics & Visuals)"
+          >
+            <Flame size={17} className={isVibesOpen ? 'fill-pink-500' : ''} />
+          </button>
+        )}
+
         {/* Lyrics Button */}
         <button
           onClick={onToggleLyrics}

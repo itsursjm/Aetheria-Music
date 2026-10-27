@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Sparkles,
   ListMusic,
+  Flame,
 } from 'lucide-react';
 import { Playlist, SpotifySession } from '../types/music';
 
@@ -45,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'spotify' | 'custom'>('all');
 
   const navItems = [
+    { id: 'vibes', label: 'Vibes Cinema', icon: Flame, badge: 'Immersive' },
     { id: 'explore', label: 'Explore & Drops', icon: Compass },
     { id: 'search', label: 'Search Worldwide', icon: Search },
     { id: 'sync', label: 'Cloud Sync Center', icon: CloudLightning, badge: 'Live' },
