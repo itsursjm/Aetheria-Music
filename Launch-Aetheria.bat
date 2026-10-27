@@ -1,10 +1,11 @@
 @echo off
-title Aetheria Cloud Music
+title Aetheria Resso Music (Android Edition)
 cd /d "%~dp0"
 echo ===================================================
-echo   Aetheria Cloud Music - Hi-Res Lossless Player
+echo   Aetheria Resso Music - Android Edition
+echo   Full-Screen Vibes ^| Synchronized Lyrics ^| FLAC
 echo ===================================================
-echo [1/2] Checking build status...
+echo [1/2] Verifying build...
 if not exist "dist\index.html" (
     echo Building production bundle...
     call npm.cmd run build

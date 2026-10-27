@@ -16,10 +16,10 @@ let mainWindow = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1320,
+    width: 1240,
     height: 860,
-    minWidth: 980,
-    minHeight: 660,
+    minWidth: 400,
+    minHeight: 600,
     frame: false, // frameless window for modern custom titlebar
     backgroundColor: '#07070c',
     titleBarStyle: 'hidden',

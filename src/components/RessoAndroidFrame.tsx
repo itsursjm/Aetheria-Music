@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Wifi, Battery, Smartphone, Maximize2, Minimize2 } from 'lucide-react';
+import { Wifi, Battery, Smartphone, Maximize2, Minimize2, X, Minus, Square } from 'lucide-react';
+import { PlatformService } from '../services/platformService';
 
 interface RessoAndroidFrameProps {
   children: React.ReactNode;
@@ -8,6 +9,7 @@ interface RessoAndroidFrameProps {
 export const RessoAndroidFrame: React.FC<RessoAndroidFrameProps> = ({ children }) => {
   const [timeStr, setTimeStr] = useState('22:15');
   const [isPhoneMode, setIsPhoneMode] = useState(true);
+  const isElectron = PlatformService.isElectron();
 
   // Update clock every minute
   useEffect(() => {
@@ -27,26 +29,56 @@ export const RessoAndroidFrame: React.FC<RessoAndroidFrameProps> = ({ children }
       {/* Ambient background glow on desktop */}
       <div className="absolute w-[600px] h-[600px] bg-gradient-to-tr from-pink-600/15 via-purple-600/10 to-transparent rounded-full blur-3xl pointer-events-none" />
 
-      {/* Mode toggle button (top right on desktop) */}
-      <button
-        onClick={() => setIsPhoneMode(!isPhoneMode)}
-        className="hidden md:flex absolute top-4 right-4 z-50 items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-xs text-white backdrop-blur-md transition-all shadow-lg"
-        title={isPhoneMode ? 'Expand to Full Monitor' : 'Switch to Android Phone Canvas'}
-      >
-        {isPhoneMode ? (
-          <>
-            <Maximize2 size={13} className="text-pink-400" />
-            <span>Full Screen</span>
-          </>
-        ) : (
-          <>
-            <Smartphone size={13} className="text-pink-400" />
-            <span>Android Phone Mode</span>
-          </>
-        )}
-      </button>
+      {/* Top Desktop Controls Bar */}
+      <div className="absolute top-3 right-4 z-50 flex items-center gap-2">
+        {/* Toggle Phone Canvas vs Full Screen */}
+        <button
+          onClick={() => setIsPhoneMode(!isPhoneMode)}
+          className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-xs text-white backdrop-blur-md transition-all shadow-lg"
+          title={isPhoneMode ? 'Expand to Full Monitor' : 'Switch to Android Phone Canvas'}
+        >
+          {isPhoneMode ? (
+            <>
+              <Maximize2 size={13} className="text-pink-400" />
+              <span>Full Screen</span>
+            </>
+          ) : (
+            <>
+              <Smartphone size={13} className="text-pink-400" />
+              <span>Android Phone Mode</span>
+            </>
+          )}
+        </button>
 
-      {/* Main Container */}
+        {/* Windows Window Controls (in Electron) */}
+        {isElectron && (
+          <div className="flex items-center gap-1 bg-black/60 backdrop-blur-md rounded-full border border-white/10 p-1">
+            <button
+              onClick={() => PlatformService.minimizeWindow()}
+              className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+              title="Minimize"
+            >
+              <Minus size={13} />
+            </button>
+            <button
+              onClick={() => PlatformService.maximizeWindow()}
+              className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+              title="Maximize"
+            >
+              <Square size={11} />
+            </button>
+            <button
+              onClick={() => PlatformService.closeWindow()}
+              className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-red-600 transition-colors"
+              title="Close"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Main Phone / Screen Container */}
       <div
         className={`relative transition-all duration-300 flex flex-col overflow-hidden bg-black ${
           isPhoneMode
@@ -54,10 +86,10 @@ export const RessoAndroidFrame: React.FC<RessoAndroidFrameProps> = ({ children }
             : 'w-full h-full'
         }`}
       >
-        {/* Android Top Status Bar */}
-        <div className="h-8 bg-black/40 backdrop-blur-md flex items-center justify-between px-6 text-white text-[11px] font-semibold shrink-0 z-40 select-none">
+        {/* Android Top Status Bar (Draggable window in Electron) */}
+        <div className="titlebar-drag h-8 bg-black/40 backdrop-blur-md flex items-center justify-between px-6 text-white text-[11px] font-semibold shrink-0 z-40 select-none cursor-move">
           {/* Time */}
-          <span>{timeStr}</span>
+          <span className="titlebar-nodrag">{timeStr}</span>
 
           {/* Punch-hole camera (Notch) */}
           <div className="w-4 h-4 rounded-full bg-black border border-zinc-800 flex items-center justify-center">
@@ -65,7 +97,7 @@ export const RessoAndroidFrame: React.FC<RessoAndroidFrameProps> = ({ children }
           </div>
 
           {/* Android Icons: 5G, WiFi, Battery */}
-          <div className="flex items-center gap-1.5 text-zinc-300 text-[10px]">
+          <div className="titlebar-nodrag flex items-center gap-1.5 text-zinc-300 text-[10px]">
             <span className="font-mono text-[9px] font-bold">5G</span>
             <Wifi size={12} />
             <div className="flex items-center gap-0.5">
