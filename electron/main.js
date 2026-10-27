@@ -186,6 +186,10 @@ ipcMain.handle('spotify-login-cookie', async (event, { cookie }) => {
   return await spotifyAuth.loginWithCookie(cookie);
 });
 
+ipcMain.handle('spotify-validate-token', async (event, { token }) => {
+  return await spotifyAuth.validateToken(token);
+});
+
 ipcMain.handle('spotify-exchange-code', async (event, { input, clientId, clientSecret }) => {
   return await spotifyAuth.exchangeCodeOrUrl(input, clientId, clientSecret);
 });

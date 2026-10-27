@@ -7,7 +7,7 @@ interface SearchViewProps {
   initialQuery?: string;
   currentTrack: Track | null;
   isPlaying: boolean;
-  onPlayTrack: (track: Track) => void;
+  onPlayTrack: (track: Track, contextTracks?: Track[], contextTitle?: string) => void;
   onAddToQueue: (track: Track) => void;
 }
 
@@ -253,7 +253,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       return (
                         <div
                           key={track.id}
-                          onClick={() => onPlayTrack(track)}
+                          onClick={() => onPlayTrack(track, filteredResults, `Search: ${query}`)}
                           className={`group flex items-center justify-between p-2.5 rounded-2xl transition-all cursor-pointer ${
                             isCurrent
                               ? 'bg-zinc-800 border border-[#1db954]/30'
@@ -330,7 +330,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   >
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
                     <div
-                      onClick={() => onPlayTrack(track)}
+                      onClick={() => onPlayTrack(track, filteredResults, `Search: ${query}`)}
                       className="relative shrink-0 cursor-pointer"
                     >
                       <img
@@ -349,7 +349,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
                     <div className="min-w-0 flex-1">
                       <p
-                        onClick={() => onPlayTrack(track)}
+                        onClick={() => onPlayTrack(track, filteredResults, `Search: ${query}`)}
                         className="text-xs font-semibold text-white truncate cursor-pointer group-hover:text-cyan-400 transition-colors"
                       >
                         {track.title}

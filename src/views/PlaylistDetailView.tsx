@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import { Playlist, Track } from '../types/music';
 import { PlatformService } from '../services/platformService';
-import { Play, RefreshCw, Clock, Music2, Plus, Sparkles, ExternalLink, Trash2 } from 'lucide-react';
+import { Play, RefreshCw, Clock, Music2, Plus, Sparkles, ExternalLink, Trash2, Shuffle } from 'lucide-react';
 
 interface PlaylistDetailViewProps {
   playlist: Playlist;
   currentTrack: Track | null;
   isPlaying: boolean;
-  onPlayTrack: (track: Track) => void;
-  onPlayAll: (tracks: Track[]) => void;
+  onPlayTrack: (track: Track, contextTracks?: Track[], contextTitle?: string) => void;
+  onPlayAll: (tracks: Track[], title?: string) => void;
   onAddToQueue: (track: Track) => void;
   onRefreshSync: () => void;
 }
@@ -85,20 +85,33 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
           </div>
 
           {/* Action buttons */}
-          <div className="flex items-center gap-3 pt-3">
+          <div className="flex items-center gap-3 pt-3 flex-wrap">
             <button
-              onClick={() => onPlayAll(playlist.tracks)}
+              onClick={() => onPlayAll(playlist.tracks, playlist.title)}
               disabled={playlist.tracks.length === 0}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-500 text-white text-xs font-bold hover:shadow-lg hover:shadow-cyan-500/25 transition-all disabled:opacity-40"
+              className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-500 text-white text-xs font-bold hover:shadow-lg hover:shadow-cyan-500/25 transition-all disabled:opacity-40 hover:scale-[1.02] cursor-pointer"
             >
               <Play size={14} fill="currentColor" /> Play All
+            </button>
+
+            <button
+              onClick={() => {
+                if (playlist.tracks.length === 0) return;
+                const shuffled = [...playlist.tracks].sort(() => Math.random() - 0.5);
+                onPlayTrack(shuffled[0], shuffled, `Shuffled: ${playlist.title}`);
+              }}
+              disabled={playlist.tracks.length === 0}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold border border-white/10 transition-all disabled:opacity-40 hover:scale-[1.02] cursor-pointer"
+              title="Shuffle & Play All"
+            >
+              <Shuffle size={14} className="text-[#1db954]" /> Shuffle Play
             </button>
 
             {playlist.platform !== 'local' && (
               <button
                 onClick={handleSync}
                 disabled={syncing}
-                className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-semibold border border-white/10 transition-all disabled:opacity-50"
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-semibold border border-white/10 transition-all disabled:opacity-50 cursor-pointer"
               >
                 <RefreshCw size={13} className={syncing ? 'animate-spin text-cyan-400' : ''} />
                 <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
@@ -137,7 +150,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
                 <div className="col-span-1 text-xs font-mono text-zinc-500 flex items-center">
                   <span className="group-hover:hidden">{idx + 1}</span>
                   <button
-                    onClick={() => onPlayTrack(track)}
+                    onClick={() => onPlayTrack(track, playlist.tracks, `Playlist: ${playlist.title}`)}
                     className="hidden group-hover:block text-white"
                   >
                     <Play size={13} fill="currentColor" />
@@ -146,7 +159,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
 
                 <div
                   className="col-span-6 flex items-center gap-3 min-w-0"
-                  onClick={() => onPlayTrack(track)}
+                  onClick={() => onPlayTrack(track, playlist.tracks, `Playlist: ${playlist.title}`)}
                 >
                   <img
                     src={track.coverUrl}

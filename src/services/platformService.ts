@@ -28,6 +28,7 @@ declare global {
         getUserLikedTracks: () => Promise<Track[]>;
         loginCookie?: (cookie: string) => Promise<SpotifySession>;
         saveSession?: (session: SpotifySession) => Promise<boolean>;
+        validateToken?: (token: string) => Promise<SpotifySession>;
       };
       db: {
         getTracks: () => Promise<Track[]>;
@@ -172,9 +173,26 @@ export class PlatformService {
   }
 
   public static async validateSpotifyToken(token: string): Promise<SpotifySession> {
-    const cleanToken = token.trim().replace(/^Bearer\s+/i, '');
+    let cleanToken = token.trim().replace(/^Bearer\s+/i, '');
+    cleanToken = cleanToken.replace(/^["']|["']$/g, '');
+    cleanToken = cleanToken.replace(/[\r\n\t]/g, '');
+
     if (!cleanToken) throw new Error('Spotify Access Token is empty.');
 
+    // 1. In Electron, validate through native bridge (avoids CORS & network sandbox)
+    if (window.api?.spotify?.validateToken) {
+      try {
+        const session = await window.api.spotify.validateToken(cleanToken);
+        if (session) {
+          await this.saveSpotifySession(session);
+          return session;
+        }
+      } catch (e: any) {
+        throw new Error(e?.message || 'Token validation failed in desktop engine.');
+      }
+    }
+
+    // 2. Direct Web API validation
     const res = await fetch('https://api.spotify.com/v1/me', {
       headers: { Authorization: `Bearer ${cleanToken}` },
     });
@@ -204,15 +222,23 @@ export class PlatformService {
   }
 
   public static async spotifyLoginWithToken(token: string): Promise<SpotifySession> {
-    const clean = token.trim().replace(/^Bearer\s+/i, '');
+    let clean = token.trim().replace(/^Bearer\s+/i, '');
+    clean = clean.replace(/^["']|["']$/g, '');
+    clean = clean.replace(/[\r\n\t]/g, '');
+
     if (!clean) throw new Error('Spotify Access Token or Cookie is empty.');
 
-    // 1. If it looks like an sp_dc cookie (not starting with BQ) and running in Electron
-    if (!clean.startsWith('BQ') && window.api?.spotify?.loginCookie) {
-      return await window.api.spotify.loginCookie(clean);
+    // 1. If it looks like an sp_dc cookie (not starting with BQ)
+    if (!clean.startsWith('BQ')) {
+      if (window.api?.spotify?.loginCookie) {
+        return await window.api.spotify.loginCookie(clean);
+      }
+      throw new Error(
+        'The input looks like an sp_dc cookie rather than an Access Token. Spotify Web API requires an Access Token starting with "BQ...". Use "1-Click Spotify Sign-In" on desktop, or click the Developer Console link to copy your active BQ... token in 1 click!'
+      );
     }
 
-    // 2. Otherwise validate as standard Bearer Access Token
+    // 2. Validate standard Bearer Access Token (starts with BQ...)
     return await this.validateSpotifyToken(clean);
   }
 

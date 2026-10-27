@@ -198,8 +198,8 @@ class SpotifyAuthManager {
       const customSession = session.fromPartition('persist:spotify_auth');
 
       const authWindow = new BrowserWindow({
-        width: 520,
-        height: 720,
+        width: 540,
+        height: 740,
         parent: parentWindow || undefined,
         modal: true,
         title: 'Sign in to Spotify',
@@ -210,59 +210,106 @@ class SpotifyAuthManager {
         },
       });
 
-      const filter = {
-        urls: ['*://api.spotify.com/*'],
-      };
+      // Standard desktop Chrome user agent so Google login & Spotify web player work seamlessly
+      authWindow.webContents.setUserAgent(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+      );
 
-      const handler = async (details) => {
-        const auth = details.requestHeaders['authorization'] || details.requestHeaders['Authorization'];
-        if (auth && auth.startsWith('Bearer ') && !resolved) {
-          const accessToken = auth.replace('Bearer ', '').trim();
-          try {
-            const profileRes = await axios.get('https://api.spotify.com/v1/me', {
-              headers: { Authorization: `Bearer ${accessToken}` },
-              timeout: 8000,
-            });
+      const handleToken = async (accessToken) => {
+        if (!accessToken || resolved) return;
+        try {
+          const profileRes = await axios.get('https://api.spotify.com/v1/me', {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            timeout: 8000,
+          });
 
-            if (profileRes.data && profileRes.data.id) {
-              resolved = true;
-              const user = profileRes.data;
-              const sessionData = {
-                accessToken,
-                expiresAt: Date.now() + 3600 * 1000,
-                user: {
-                  id: user.id,
-                  displayName: user.display_name || user.id,
-                  email: user.email || '',
-                  avatar: user.images?.[0]?.url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-                  product: user.product || 'free',
-                  country: user.country || '',
-                },
-              };
+          if (profileRes.data && profileRes.data.id) {
+            resolved = true;
+            const user = profileRes.data;
+            const sessionData = {
+              accessToken,
+              expiresAt: Date.now() + 3600 * 1000,
+              user: {
+                id: user.id,
+                displayName: user.display_name || user.id,
+                email: user.email || '',
+                avatar: user.images?.[0]?.url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+                product: user.product || 'free',
+                country: user.country || '',
+              },
+            };
 
-              this.saveSession(sessionData);
+            this.saveSession(sessionData);
 
-              if (authWindow && !authWindow.isDestroyed()) {
-                authWindow.close();
-              }
-              resolve(sessionData);
+            if (authWindow && !authWindow.isDestroyed()) {
+              authWindow.close();
             }
-          } catch (e) {
-            // Ignore temporary rate limit or invalid intermediate tokens
+            resolve(sessionData);
           }
+        } catch (e) {
+          // Token might not be ready yet or temporary network glitch
         }
       };
 
+      // 1. Intercept ANY request on *.spotify.com carrying a Bearer token
+      const filter = {
+        urls: ['*://*.spotify.com/*'],
+      };
+
       customSession.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
-        handler(details);
+        const auth = details.requestHeaders['authorization'] || details.requestHeaders['Authorization'];
+        if (auth && auth.startsWith('Bearer ') && !resolved) {
+          const token = auth.replace('Bearer ', '').trim();
+          handleToken(token);
+        }
         callback({ requestHeaders: details.requestHeaders });
+      });
+
+      // 2. Poll for token once page navigates to open.spotify.com
+      const checkPageToken = async () => {
+        if (resolved) return;
+        try {
+          const token = await authWindow.webContents.executeJavaScript(`
+            (async () => {
+              try {
+                const res = await fetch('/get_access_token?reason=transport&productType=web_player');
+                if (res.ok) {
+                  const data = await res.json();
+                  if (data && data.accessToken && !data.isAnonymous) return data.accessToken;
+                }
+              } catch(e) {}
+              try {
+                for (let i = 0; i < localStorage.length; i++) {
+                  const val = localStorage.getItem(localStorage.key(i));
+                  if (val && val.includes('BQ')) {
+                    const match = val.match(/BQ[a-zA-Z0-9_-]{50,}/);
+                    if (match) return match[0];
+                  }
+                }
+              } catch(e) {}
+              return null;
+            })()
+          `);
+          if (token && !resolved) {
+            await handleToken(token);
+          }
+        } catch (e) {}
+      };
+
+      authWindow.webContents.on('did-finish-load', () => {
+        const currentUrl = authWindow.webContents.getURL();
+        if (currentUrl.includes('open.spotify.com')) {
+          checkPageToken();
+          setTimeout(checkPageToken, 1500);
+          setTimeout(checkPageToken, 3000);
+        }
       });
 
       authWindow.loadURL('https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F');
 
       authWindow.on('closed', () => {
         if (!resolved) {
-          reject(new Error('Spotify sign-in window was closed before completion.'));
+          reject(new Error('Spotify sign-in window was closed before completing sign-in.'));
         }
       });
     });
@@ -278,6 +325,8 @@ class SpotifyAuthManager {
 
     const cleanCookie = spDcCookie.trim();
     const customSession = session.fromPartition('persist:spotify_auth');
+
+    await customSession.clearStorageData({ storages: ['cookies'] });
 
     await customSession.cookies.set({
       url: 'https://open.spotify.com',
@@ -297,6 +346,10 @@ class SpotifyAuthManager {
       webPreferences: { session: customSession },
     });
 
+    hiddenWin.webContents.setUserAgent(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+    );
+
     return new Promise((resolve, reject) => {
       let resolved = false;
 
@@ -305,44 +358,69 @@ class SpotifyAuthManager {
           if (!hiddenWin.isDestroyed()) hiddenWin.close();
           reject(new Error('The provided sp_dc cookie has expired or was rejected by Spotify. Please use the 1-Click Spotify Sign-In button or get a fresh token.'));
         }
-      }, 10000);
+      }, 12000);
 
-      const filter = { urls: ['*://api.spotify.com/*'] };
+      const handleToken = async (accessToken) => {
+        if (!accessToken || resolved) return;
+        try {
+          const profileRes = await axios.get('https://api.spotify.com/v1/me', {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            timeout: 8000,
+          });
+
+          if (profileRes.data && profileRes.data.id) {
+            resolved = true;
+            clearTimeout(timer);
+            const user = profileRes.data;
+            const sessionData = {
+              accessToken,
+              expiresAt: Date.now() + 3600 * 1000,
+              user: {
+                id: user.id,
+                displayName: user.display_name || user.id,
+                email: user.email || '',
+                avatar: user.images?.[0]?.url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+                product: user.product || 'free',
+                country: user.country || '',
+              },
+            };
+
+            this.saveSession(sessionData);
+            if (!hiddenWin.isDestroyed()) hiddenWin.close();
+            resolve(sessionData);
+          }
+        } catch (e) {}
+      };
+
+      const filter = { urls: ['*://*.spotify.com/*'] };
 
       customSession.webRequest.onBeforeSendHeaders(filter, async (details, callback) => {
         const auth = details.requestHeaders['authorization'] || details.requestHeaders['Authorization'];
         if (auth && auth.startsWith('Bearer ') && !resolved) {
           const accessToken = auth.replace('Bearer ', '').trim();
-          try {
-            const profileRes = await axios.get('https://api.spotify.com/v1/me', {
-              headers: { Authorization: `Bearer ${accessToken}` },
-              timeout: 8000,
-            });
-
-            if (profileRes.data && profileRes.data.id) {
-              resolved = true;
-              clearTimeout(timer);
-              const user = profileRes.data;
-              const sessionData = {
-                accessToken,
-                expiresAt: Date.now() + 3600 * 1000,
-                user: {
-                  id: user.id,
-                  displayName: user.display_name || user.id,
-                  email: user.email || '',
-                  avatar: user.images?.[0]?.url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-                  product: user.product || 'free',
-                  country: user.country || '',
-                },
-              };
-
-              this.saveSession(sessionData);
-              if (!hiddenWin.isDestroyed()) hiddenWin.close();
-              resolve(sessionData);
-            }
-          } catch (e) {}
+          handleToken(accessToken);
         }
         callback({ requestHeaders: details.requestHeaders });
+      });
+
+      hiddenWin.webContents.on('did-finish-load', async () => {
+        try {
+          const token = await hiddenWin.webContents.executeJavaScript(`
+            (async () => {
+              try {
+                const res = await fetch('/get_access_token?reason=transport&productType=web_player');
+                if (res.ok) {
+                  const data = await res.json();
+                  if (data && data.accessToken && !data.isAnonymous) return data.accessToken;
+                }
+              } catch(e) {}
+              return null;
+            })()
+          `);
+          if (token && !resolved) {
+            handleToken(token);
+          }
+        } catch (e) {}
       });
 
       hiddenWin.loadURL('https://open.spotify.com');
@@ -472,6 +550,31 @@ class SpotifyAuthManager {
         sourceUrl: t.external_urls?.spotify || `https://open.spotify.com/track/${t.id}`,
       };
     });
+  }
+
+  async validateToken(token) {
+    const cleanToken = token.trim().replace(/^Bearer\s+/i, '');
+    const profileRes = await axios.get('https://api.spotify.com/v1/me', {
+      headers: { Authorization: `Bearer ${cleanToken}` },
+      timeout: 8000,
+    });
+
+    const user = profileRes.data;
+    const session = {
+      accessToken: cleanToken,
+      expiresAt: Date.now() + 3600 * 1000,
+      user: {
+        id: user.id,
+        displayName: user.display_name || user.id,
+        email: user.email || '',
+        avatar: user.images?.[0]?.url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+        product: user.product || 'free',
+        country: user.country || '',
+      },
+    };
+
+    this.saveSession(session);
+    return session;
   }
 }
 

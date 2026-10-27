@@ -26,7 +26,7 @@ interface RessoHomeSnapshotProps {
   playlists: Playlist[];
   currentTrack: Track | null;
   isPlaying: boolean;
-  onPlayTrack: (track: Track) => void;
+  onPlayTrack: (track: Track, contextTracks?: Track[], contextTitle?: string) => void;
   onSelectPlaylist: (playlist: Playlist) => void;
   onOpenVibesCinema: () => void;
   onOpenImport: () => void;

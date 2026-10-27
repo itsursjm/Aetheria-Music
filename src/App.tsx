@@ -25,6 +25,24 @@ import { CloudSyncView } from './views/CloudSyncView';
 import { HiFiVaultView } from './views/HiFiVaultView';
 import { PlaylistDetailView } from './views/PlaylistDetailView';
 
+export const getSingerName = (track: Track): string => {
+  if (track.title.includes(' - ')) {
+    const parts = track.title.split(' - ').map((s) => s.trim());
+    if (parts[0] && parts[0].length >= 2 && !/^(track|audio|vol|cd|disk)/i.test(parts[0])) {
+      return parts[0].replace(/\s*(?:ft\.|feat\.|with).*$/i, '').trim();
+    }
+  }
+
+  if (track.artist && track.artist.trim()) {
+    let a = track.artist.trim();
+    a = a.split(/\s*(?:ft\.|feat\.|with|,|&)\s*/i)[0].trim();
+    if (a.startsWith('@')) a = a.slice(1);
+    return a || track.artist;
+  }
+
+  return 'Popular';
+};
+
 export const App: React.FC = () => {
   // Navigation: 'explore' | 'vibes' | 'search' | 'sync' | 'hifi' | 'playlist'
   const [currentView, setCurrentView] = useState<'explore' | 'vibes' | 'search' | 'sync' | 'hifi' | 'playlist'>('explore');
@@ -52,6 +70,7 @@ export const App: React.FC = () => {
   // Queue & History
   const [queue, setQueue] = useState<Track[]>(INITIAL_TRACKS.slice(1));
   const [history, setHistory] = useState<Track[]>([]);
+  const [queueContextTitle, setQueueContextTitle] = useState<string>('Up Next');
 
   // Modals & Panels
   const [isLyricsOpen, setIsLyricsOpen] = useState<boolean>(false);
@@ -222,7 +241,7 @@ export const App: React.FC = () => {
 
   // Playback functions
   const playTrack = useCallback(
-    (track: Track) => {
+    async (track: Track, contextTracks?: Track[], contextTitle?: string) => {
       setCurrentTrack(track);
       globalAudioEngine.loadTrack(track.streamUrl);
       globalAudioEngine.setVolume(isMuted ? 0 : volume);
@@ -230,9 +249,88 @@ export const App: React.FC = () => {
         .play()
         .then(() => setIsPlaying(true))
         .catch((err) => console.warn('Audio play notice:', err));
+
+      if (contextTracks && contextTracks.length > 0) {
+        // 1. Played from a Playlist or Collection Context
+        const currentIndex = contextTracks.findIndex(
+          (t) =>
+            t.id === track.id ||
+            (t.title.toLowerCase() === track.title.toLowerCase() &&
+              t.artist.toLowerCase() === track.artist.toLowerCase())
+        );
+        const upNext =
+          currentIndex >= 0
+            ? contextTracks.slice(currentIndex + 1)
+            : contextTracks.filter((t) => t.id !== track.id);
+        const finalQueue = isShuffle ? [...upNext].sort(() => Math.random() - 0.5) : upNext;
+        setQueue(finalQueue);
+        setQueueContextTitle(contextTitle || 'From Playlist');
+      } else {
+        // 2. Standalone song played: Up next MUST be related to the singer of the current track!
+        const singer = getSingerName(track);
+        setQueueContextTitle(`More by ${singer}`);
+
+        // A. Immediately find any matching tracks by singer in our local library
+        const localMatches = tracks.filter(
+          (t) =>
+            t.id !== track.id &&
+            (t.artist.toLowerCase().includes(singer.toLowerCase()) ||
+              t.title.toLowerCase().includes(singer.toLowerCase()) ||
+              singer.toLowerCase().includes(t.artist.toLowerCase()))
+        );
+
+        if (localMatches.length > 0) {
+          setQueue(isShuffle ? [...localMatches].sort(() => Math.random() - 0.5) : localMatches);
+        }
+
+        // B. Asynchronously search catalog/platform for more tracks by this singer
+        try {
+          const liveResults = await PlatformService.searchTracks(singer);
+          const filteredLive = liveResults.filter(
+            (t) =>
+              t.id !== track.id &&
+              t.title.toLowerCase() !== track.title.toLowerCase()
+          );
+
+          const seen = new Set<string>([track.title.toLowerCase()]);
+          const combined: Track[] = [];
+
+          for (const item of [...localMatches, ...filteredLive]) {
+            const key = `${item.title.toLowerCase()}_${item.artist.toLowerCase()}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              combined.push(item);
+            }
+          }
+
+          // If singer has few tracks, supplement with other catalog tracks
+          if (combined.length < 5) {
+            for (const item of tracks) {
+              const key = `${item.title.toLowerCase()}_${item.artist.toLowerCase()}`;
+              if (!seen.has(key) && item.id !== track.id) {
+                seen.add(key);
+                combined.push(item);
+              }
+              if (combined.length >= 10) break;
+            }
+          }
+
+          const finalQueue = isShuffle ? [...combined].sort(() => Math.random() - 0.5) : combined;
+          setQueue(finalQueue);
+        } catch (e) {
+          console.warn('[Queue] Singer auto-populate notice:', e);
+        }
+      }
     },
-    [isMuted, volume]
+    [isMuted, volume, isShuffle, tracks]
   );
+
+  const handleShuffleQueue = useCallback(() => {
+    setQueue((prev) => {
+      if (prev.length <= 1) return prev;
+      return [...prev].sort(() => Math.random() - 0.5);
+    });
+  }, []);
 
   const togglePlay = () => {
     if (!currentTrack) {
@@ -333,7 +431,11 @@ export const App: React.FC = () => {
   };
 
   const handleToggleShuffle = () => {
-    setIsShuffle(!isShuffle);
+    const next = !isShuffle;
+    setIsShuffle(next);
+    if (next && queue.length > 1) {
+      handleShuffleQueue();
+    }
   };
 
   const handleSelectPlaylist = (playlist: Playlist) => {
@@ -341,10 +443,9 @@ export const App: React.FC = () => {
     setCurrentView('playlist');
   };
 
-  const handlePlayAll = (playlistTracks: Track[]) => {
+  const handlePlayAll = (playlistTracks: Track[], title?: string) => {
     if (playlistTracks.length > 0) {
-      playTrack(playlistTracks[0]);
-      setQueue(playlistTracks.slice(1));
+      playTrack(playlistTracks[0], playlistTracks, title ? `Playlist: ${title}` : 'From Playlist');
     }
   };
 
@@ -574,10 +675,20 @@ export const App: React.FC = () => {
           isOpen={isQueueOpen}
           onClose={() => setIsQueueOpen(false)}
           queue={queue}
-          history={history}
           currentTrack={currentTrack}
-          onPlayTrack={playTrack}
+          onPlayTrack={(track) => playTrack(track)}
+          onRemoveFromQueue={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
+          onMoveQueueItem={(from, to) => {
+            setQueue((prev) => {
+              const copy = [...prev];
+              const [moved] = copy.splice(from, 1);
+              copy.splice(to, 0, moved);
+              return copy;
+            });
+          }}
           onClearQueue={() => setQueue([])}
+          onShuffleQueue={handleShuffleQueue}
+          contextTitle={queueContextTitle}
         />
       </div>
 

@@ -51,7 +51,7 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
   // Load saved developer credentials from localStorage
   useEffect(() => {
     try {
-      const savedCid = localStorage.getItem('aetheria_spotify_client_id') || '';
+      const savedCid = localStorage.getItem('aetheria_spotify_client_id') || '37d45f3408544d6dbdc3e198bf95155f';
       const savedSecret = localStorage.getItem('aetheria_spotify_client_secret') || '';
       if (savedCid) setClientId(savedCid);
       if (savedSecret) setClientSecret(savedSecret);
@@ -466,10 +466,10 @@ export const SpotifyLoginModal: React.FC<SpotifyLoginModalProps> = ({
                         1. Click green <strong>"Get Token"</strong> on developer.spotify.com or run in open.spotify.com Console:
                       </p>
                       <div className="flex items-center justify-between bg-zinc-900/80 p-2 rounded-lg font-mono text-[10px] text-cyan-300">
-                        <span className="truncate pr-2">fetch('/get_access_token', ...).then(d =&gt; token)</span>
+                        <span className="truncate pr-2">fetch('/get_access_token?...').then(d =&gt; token)</span>
                         <button
                           type="button"
-                          onClick={() => copyToClipboard(`(async () => { const res = await fetch('/get_access_token', {credentials: 'include'}); const d = await res.json(); await navigator.clipboard.writeText(d.accessToken); alert('Token copied: ' + d.accessToken.slice(0, 15) + '...'); })();`)}
+                          onClick={() => copyToClipboard(`(async () => { const res = await fetch('/get_access_token?reason=transport&productType=web_player', {credentials: 'include'}); const d = await res.json(); await navigator.clipboard.writeText(d.accessToken); alert('Token copied to clipboard: ' + d.accessToken.slice(0, 20) + '...'); })();`)}
                           className="text-[#1db954] hover:underline shrink-0 text-[10px] font-sans font-semibold flex items-center gap-1"
                         >
                           {copiedUri ? <Check size={11} /> : <Copy size={11} />}
